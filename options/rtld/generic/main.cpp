@@ -91,6 +91,14 @@ void __mlibc_sysdep_rtld_postfork() { }
 		"lea (" #SYMBOL ",%%pc), %0" \
 		: "=a" (OUT_VAR) \
 	)
+#elif defined(__mips64)
+#define PCREL_ADDR(SYMBOL, OUT_VAR) \
+    asm volatile( \
+        "lui %0, %%hi(%%neg(%%gp_rel(" #SYMBOL ")))\n\t" \
+        "daddiu %0, %0, %%lo(%%neg(%%gp_rel(" #SYMBOL ")))\n\t" \
+        "dsubu %0, $gp, %0" \
+        : "=r"(OUT_VAR) \
+    );
 #endif
 
 // Use a PC-relative instruction sequence to find our runtime load address.
@@ -111,6 +119,10 @@ inline uintptr_t getLdsoBase() {
 	PCREL_ADDR(_DYNAMIC, dynamic);
 	auto linktime_dynamic = gotpc[0];
 	return dynamic - linktime_dynamic;
+#elif defined(__mips__)
+    uintptr_t base;
+	PCREL_ADDR(__ehdr_start, base);
+    return base; 
 #else
 	#error Unknown architecture!
 #endif
@@ -118,7 +130,7 @@ inline uintptr_t getLdsoBase() {
 
 [[gnu::always_inline]]
 inline elf_dyn *getPcDynamic() {
-#if defined(__m68k__)
+#if defined(__m68k__) || defined(__mips__)
 	elf_dyn *dynamic;
 	PCREL_ADDR(_DYNAMIC, dynamic);
 	return dynamic;
@@ -133,7 +145,7 @@ inline elf_dyn *getPcDynamic() {
 // Note that this code is fragile in the sense that it must not contain relocations itself.
 // TODO: Use tooling to verify this at compile time.
 extern "C"
-#if defined(__m68k__) \
+#if defined(__m68k__) || defined(__mips64) \
 	&& (defined(__GNUC__) && !defined(__clang__))
 // GCC creates a jump table here, which it gets with GOT on m68k...
 [[gnu::optimize("no-jump-tables")]]
@@ -147,6 +159,8 @@ void relocateSelf() {
 	size_t rel_size = 0;
 	size_t relr_offset = 0;
 	size_t relr_size = 0;
+	size_t got_offset = 0;
+	size_t local_gotno = 0;
 	for(size_t i = 0; dynamic[i].d_tag != DT_NULL; i++) {
 		auto ent = &dynamic[i];
 		switch(ent->d_tag) {
@@ -156,10 +170,18 @@ void relocateSelf() {
 		case DT_RELASZ: rela_size = ent->d_un.d_val; break;
 		case DT_RELR: relr_offset = ent->d_un.d_ptr; break;
 		case DT_RELRSZ: relr_size = ent->d_un.d_val; break;
+		case DT_PLTGOT: got_offset = ent->d_un.d_ptr; break;
+		case DT_MIPS_LOCAL_GOTNO: local_gotno = ent->d_un.d_val; break;
 		}
 	}
 
 	auto ldso_base = getLdsoBase();
+
+	for (size_t i = 0; i < local_gotno; i++) {
+		auto p = reinterpret_cast<uintptr_t *>(ldso_base + got_offset + i * sizeof(uintptr_t));
+		*p += ldso_base;
+	}
+
 
 	for(size_t disp = 0; disp < rela_size; disp += sizeof(elf_rela)) {
 		auto reloc = reinterpret_cast<elf_rela *>(ldso_base + rela_offset + disp);
@@ -172,9 +194,11 @@ void relocateSelf() {
 		switch(type) {
 		case R_NONE:
 			break;
+		#ifdef R_RELATIVE
 		case R_RELATIVE:
 			*p = ldso_base + reloc->r_addend;
 			break;
+		#endif
 		default:
 			__builtin_trap();
 		}
@@ -189,9 +213,18 @@ void relocateSelf() {
 
 		auto p = reinterpret_cast<uintptr_t *>(ldso_base + reloc->r_offset);
 		switch(type) {
+		case R_NONE:
+			break;
+		case (R_MIPS_64 << 8) | R_MIPS_REL32:
+			if (ELF_R_SYM(reloc->r_info))
+				__builtin_trap();
+			*p += ldso_base;
+			break;
+		#ifdef R_RELATIVE
 		case R_RELATIVE:
 			*p += ldso_base;
 			break;
+		#endif
 		default:
 			__builtin_trap();
 		}
@@ -427,6 +460,24 @@ extern "C" void *interpreterMain(uintptr_t *entry_stack) {
 		case DT_PLTGOT:
 		case DT_BIND_NOW:
 			continue;
+		#ifdef __mips__
+		case DT_MIPS_LOCAL_GOTNO:
+		case DT_MIPS_SYMTABNO:
+		case DT_MIPS_GOTSYM:
+		case DT_MIPS_UNREFEXTNO:
+		case DT_MIPS_BASE_ADDRESS:
+			continue;
+		case DT_MIPS_RLD_VERSION:
+			if(ent->d_un.d_val != 1) {
+				mlibc::panicLogger() << "rtld: unexpected DT_MIPS_RLD_VERSION value of " << frg::hex_fmt(ent->d_un.d_val) << " in program interpreter" << frg::endlog;
+			}
+			continue;
+		case DT_MIPS_FLAGS:
+			if(ent->d_un.d_val & ~(1 << 1)) {
+				mlibc::panicLogger() << "rtld: unexpected DT_MIPS_FLAGS value of " << frg::hex_fmt(ent->d_un.d_val) << " in program interpreter" << frg::endlog;
+			}
+			continue;
+		#endif
 		case DT_FLAGS: {
 			if((ent->d_un.d_val & ~supportedDtFlags) == 0) {
 				continue;
