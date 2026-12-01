@@ -168,13 +168,14 @@ void relocateSelf() {
 		if(ELF_R_SYM(reloc->r_info))
 			__builtin_trap();
 
-		auto p = reinterpret_cast<uintptr_t *>(ldso_base + reloc->r_offset);
+		auto p = reinterpret_cast<uint8_t *>(ldso_base + reloc->r_offset);
 		switch(type) {
 		case R_NONE:
 			break;
-		case R_RELATIVE:
-			*p = ldso_base + reloc->r_addend;
-			break;
+		case R_RELATIVE: {
+			auto value = ldso_base + reloc->r_addend;
+			memcpy(p, &value, sizeof(uintptr_t));
+		} break;
 		default:
 			__builtin_trap();
 		}
@@ -187,25 +188,33 @@ void relocateSelf() {
 		if(ELF_R_SYM(reloc->r_info))
 			__builtin_trap();
 
-		auto p = reinterpret_cast<uintptr_t *>(ldso_base + reloc->r_offset);
+		auto p = reinterpret_cast<uint8_t *>(ldso_base + reloc->r_offset);
 		switch(type) {
-		case R_RELATIVE:
-			*p += ldso_base;
-			break;
+		case R_RELATIVE: {
+			uintptr_t reloc;
+			memcpy(&reloc, p, sizeof(reloc));
+			reloc += ldso_base;
+			memcpy(p, &reloc, sizeof(reloc));
+		} break;
 		default:
 			__builtin_trap();
 		}
 	}
 
-	elf_addr *addr = nullptr;
+	uint8_t *addr = nullptr;
 	for(size_t disp = 0; disp < relr_size; disp += sizeof(elf_relr)) {
 		auto entry = *(elf_relr *)(ldso_base + relr_offset + disp);
 
 		// Even entry indicates the beginning address.
 		if(!(entry & 1)) {
-			addr = (elf_addr *)(ldso_base + entry);
+			addr = (uint8_t *)(ldso_base + entry);
 			__ensure(addr);
-			*addr++ += ldso_base;
+
+			elf_addr reloc;
+			memcpy(&reloc, addr, sizeof(reloc));
+			reloc += ldso_base;
+			memcpy(addr, &reloc, sizeof(reloc));
+			addr += sizeof(elf_addr);
 		}else {
 			// Odd entry indicates entry is a bitmap of the subsequent locations to be relocated.
 
@@ -215,13 +224,16 @@ void relocateSelf() {
 
 			for(int i = 0; entry; ++i) {
 				if(entry & 1) {
-					addr[i] += ldso_base;
+					elf_addr reloc;
+					memcpy(&reloc, addr + i * sizeof(elf_addr), sizeof(elf_addr));
+					reloc += ldso_base;
+					memcpy(addr + i * sizeof(elf_addr), &reloc, sizeof(elf_addr));
 				}
 				entry >>= 1;
 			}
 
 			// Each entry describes at max 63 (on 64bit) or 31 (on 32bit) subsequent locations.
-			addr += CHAR_BIT * sizeof(elf_relr) - 1;
+			addr += (CHAR_BIT * sizeof(elf_relr) - 1) * sizeof(elf_addr);
 		}
 	}
 }
