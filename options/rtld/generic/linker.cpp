@@ -2477,16 +2477,21 @@ void Loader::_processStaticRelocations(SharedObject *object) {
 	}
 
 	if(relr_offset && relr_length) {
-		elf_addr *addr = nullptr;
+		uint8_t *addr = nullptr;
 
 		for(size_t offset = 0; offset < *relr_length; offset += sizeof(elf_relr)) {
 			auto entry = *(elf_relr *)(object->baseAddress + *relr_offset + offset);
 
 			// Even entry indicates the beginning address.
 			if(!(entry & 1)) {
-				addr = (elf_addr *)(object->baseAddress + entry);
+				addr = (uint8_t *)(object->baseAddress + entry);
 				__ensure(addr);
-				*addr++ += object->baseAddress;
+				elf_addr reloc;
+				memcpy(&reloc, addr, sizeof(elf_addr));
+				reloc += object->baseAddress;
+				memcpy(addr, &reloc, sizeof(elf_addr));
+
+				addr += sizeof(elf_addr);
 			}else {
 				// Odd entry indicates entry is a bitmap of the subsequent locations to be relocated.
 
@@ -2496,13 +2501,16 @@ void Loader::_processStaticRelocations(SharedObject *object) {
 
 				for(int i = 0; entry; ++i) {
 					if(entry & 1) {
-						addr[i] += object->baseAddress;
+						elf_addr reloc;
+						memcpy(&reloc, addr + i * sizeof(elf_addr), sizeof(elf_addr));
+						reloc += object->baseAddress;
+						memcpy(addr + i * sizeof(elf_addr), &reloc, sizeof(elf_addr));
 					}
 					entry >>= 1;
 				}
 
 				// Each entry describes at max 63 (on 64bit) or 31 (on 32bit) subsequent locations.
-				addr += CHAR_BIT * sizeof(elf_relr) - 1;
+				addr += (CHAR_BIT * sizeof(elf_relr) - 1) * sizeof(elf_addr);
 			}
 		}
 	}
