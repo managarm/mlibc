@@ -12,18 +12,21 @@ extern "C" {
 
 #ifndef __MLIBC_ABI_ONLY
 
-#if defined(_DEFAULT_SOURCE) || __MLIBC_XOPEN >= 500
-long random(void);
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN)
 double drand48(void);
 double erand48(unsigned short __s[3]);
 unsigned short *seed48(unsigned short __s[3]);
 void srand48(long int __seed);
 long int mrand48(void);
 long jrand48(unsigned short __s[3]);
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN) */
+
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED)
+long random(void);
 char *initstate(unsigned int __seed, char *__state, size_t __size);
 char *setstate(char *__state);
 void srandom(unsigned int __seed);
-#endif /* defined(_DEFAULT_SOURCE) || __MLIBC_XOPEN >= 500 */
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED) */
 
 /* ---------------------------------------------------------------------------- */
 /* Environment. */
@@ -43,14 +46,14 @@ int unsetenv(const char *__name);
 /* ---------------------------------------------------------------------------- */
 
 /* Moved from XSI to Base in Issue 7. */
-#if defined(_DEFAULT_SOURCE) || __MLIBC_POSIX2008 || __MLIBC_XOPEN < 700
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED) || defined(__MLIBC_POSIX2008)
 int mkstemp(char *__pattern);
-#endif /* defined(_DEFAULT_SOURCE) || __MLIBC_POSIX2008 || __MLIBC_XOPEN < 700 */
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED) || defined(__MLIBC_POSIX2008) */
 
 /* Introduced in Issue 7. */
-#if defined(_DEFAULT_SOURCE) || __MLIBC_POSIX2024
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2008)
 char *mkdtemp(char *__path);
-#endif
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2008) */
 
 /* Introduced in Issue 8, previously a GNU extension. */
 #if defined(_GNU_SOURCE) || __MLIBC_POSIX2024

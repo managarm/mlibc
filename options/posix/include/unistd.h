@@ -326,13 +326,13 @@ pid_t fork(void);
 pid_t _Fork(void);
 
 /* functions removed in Issue 7 */
-#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 700)
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_POSIX2008) && __MLIBC_XOPEN < 700)
 pid_t vfork(void);
 
 typedef __mlibc_uint32 useconds_t;
 
 int usleep(useconds_t __usec);
-#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 700) */
+#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_POSIX2008) && __MLIBC_XOPEN < 700) */
 
 long fpathconf(int __fd, int __name);
 int fsync(int __fd);
@@ -357,14 +357,14 @@ int lchown(const char *__path, uid_t __uid, gid_t __gid);
 int link(const char *__oldpath, const char *__newpath);
 int linkat(int __olddirfd, const char *__oldpath, int __newdirfd, const char *__newpath, int __flags);
 
-#if defined(_DEFAULT_SOURCE) || __MLIBC_XOPEN >= 500
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED)
 #define F_LOCK 1
 #define F_TEST 2
 #define F_TLOCK 3
 #define F_ULOCK 4
 
 int lockf(int __fd, int __op, off_t __size);
-#endif
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED) */
 
 off_t lseek(int __fd, off_t __offset, int __whence);
 
@@ -390,13 +390,13 @@ int setpgid(pid_t __pid, pid_t __pgid);
 pid_t setpgrp(void);
 #endif /* defined(_DEFAULT_SOURCE) || (__MLIBC_POSIX1 && !__MLIBC_POSIX2024) */
 
-#if defined(_DEFAULT_SOURCE) || __MLIBC_XOPEN >= 500
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED)
 long gethostid(void);
 void sync(void);
 
 int setregid(gid_t __rgid, gid_t __egid);
 int setreuid(uid_t __ruid, uid_t __euid);
-#endif /* defined(_DEFAULT_SOURCE) || __MLIBC_XOPEN >= 500 */
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_XOPEN_EXTENDED) */
 
 pid_t setsid(void);
 int setuid(uid_t __uid);
@@ -454,13 +454,16 @@ extern int optopt;
 /* Non-POSIX functions supported by Linux. */
 #ifndef __MLIBC_ABI_ONLY
 
-#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 600)
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_XOPEN2K))
 int getdtablesize(void);
 int getpagesize(void);
+void *sbrk(intptr_t __increment);
+#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_XOPEN2K)) */
+
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && !defined(__MLIBC_XOPEN2K))
 char *getpass(const char *__prompt);
 int chroot(const char *__path);
-void *sbrk(intptr_t __increment);
-#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 600) */
+#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && !defined(__MLIBC_XOPEN2K)) */
 
 #if defined(_GNU_SOURCE)
 char *get_current_dir_name(void);
