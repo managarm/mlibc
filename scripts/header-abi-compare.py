@@ -419,7 +419,7 @@ def parse(
     clang_args += [f"--target={args.target}"]
     clang_args += ["-D_GNU_SOURCE", "-D_FILE_OFFSET_BITS=64", "-D_TIME_BITS=64", "-Wno-macro-redefined"]
 
-    if (args.arch == "mips64" and base_dir == args.reference and file == pathlib.Path("sys/tas.h")):
+    if ((args.arch in ["mips64", "mips64el"]) and base_dir == args.reference and file == pathlib.Path("sys/tas.h")):
         # libclang doesn't know about __nomips16__ attribute in glibc's sys/tas.h
         clang_args += ["-Wno-unknown-attributes"]
 
