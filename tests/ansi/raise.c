@@ -39,6 +39,9 @@ int main(void) {
 	assert(errno == EINVAL);
 
 	int num_threads = (SIGRTMAX - SIGRTMIN) / 2;
+	// Cap this at 8 for the arches that have 128 signals (mips)
+	if (num_threads > 8)
+		num_threads = 8;
 	assert(num_threads > 0);
 
 	signal_counts = calloc(num_threads, sizeof(int));
