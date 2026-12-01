@@ -454,13 +454,16 @@ extern int optopt;
 /* Non-POSIX functions supported by Linux. */
 #ifndef __MLIBC_ABI_ONLY
 
-#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 600)
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_XOPEN2K))
 int getdtablesize(void);
 int getpagesize(void);
+void *sbrk(intptr_t __increment);
+#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN_EXTENDED) && !defined(__MLIBC_XOPEN2K)) */
+
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && !defined(__MLIBC_XOPEN2K))
 char *getpass(const char *__prompt);
 int chroot(const char *__path);
-void *sbrk(intptr_t __increment);
-#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN < 600) */
+#endif /* defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && !defined(__MLIBC_XOPEN2K)) */
 
 #if defined(_GNU_SOURCE)
 char *get_current_dir_name(void);
