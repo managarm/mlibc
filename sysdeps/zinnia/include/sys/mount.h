@@ -12,6 +12,7 @@ extern "C" {
 #define MNT_NOATIME  (1 << 4)
 #define MNT_REMOUNT  (1 << 5)
 #define MNT_FORCE    (1 << 6)
+#define MNT_MOVE     (1 << 7)
 
 int mount(const char *type, const char *dir, int flags, void *data);
 int unmount(const char *dir, int flags);
