@@ -16,6 +16,8 @@
 // for waitpid()
 #include <pthread.h>
 #include <sys/wait.h>
+// for times()
+#include <sys/times.h>
 
 #include <bits/ensure.h>
 #include <mlibc/all-sysdeps.hpp>
@@ -764,6 +766,34 @@ int Sysdeps<GetRusage>::operator()(int scope, struct rusage *usage) {
 
 	usage->ru_utime.tv_sec = resp.ru_user_time() / 1'000'000'000;
 	usage->ru_utime.tv_usec = (resp.ru_user_time() % 1'000'000'000) / 1'000;
+
+	return 0;
+}
+
+int Sysdeps<Times>::operator()(struct tms *tms, clock_t *out) {
+	constexpr uint64_t nanos_per_clk_tck = (1'000'000'000 / 1'000'000);
+
+	if (tms) {
+		struct rusage self, children;
+
+		if (int e = sysdep<GetRusage>(RUSAGE_SELF, &self); e)
+			return e;
+		if (int e = sysdep<GetRusage>(RUSAGE_CHILDREN, &children); e)
+			return e;
+
+		auto tv_to_nsec = [](const struct timeval &tv) {
+			return ((uint64_t)tv.tv_sec * 1'000'000 + tv.tv_usec) * 1'000;
+		};
+
+		tms->tms_utime = tv_to_nsec(self.ru_utime) / nanos_per_clk_tck;
+		tms->tms_stime = tv_to_nsec(self.ru_stime) / nanos_per_clk_tck;
+		tms->tms_cutime = tv_to_nsec(children.ru_utime) / nanos_per_clk_tck;
+		tms->tms_cstime = tv_to_nsec(children.ru_stime) / nanos_per_clk_tck;
+	}
+
+	uint64_t now;
+	HEL_CHECK(helGetClock(&now));
+	*out = now / nanos_per_clk_tck;
 
 	return 0;
 }

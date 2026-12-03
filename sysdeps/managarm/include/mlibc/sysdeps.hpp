@@ -60,6 +60,7 @@ struct ManagarmSysdepTags :
 	Pwritev,
 	Poll,
 	GetRusage,
+	Times,
 	Madvise,
 	GetAffinity,
 	Mount,
