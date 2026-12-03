@@ -64,18 +64,69 @@ void ShardedSlabBasePolicy::unmap(void *ptr, size_t size) {
 // Domain shared by all thread-local allocators.
 constinit mlibc::lazy_eternal<MemoryDomain> global_memory_domain;
 
-struct MemoryPoolPackage {
-	MemoryPoolPackage()
+namespace {
+
+// Chunks point into the pool that owns them and other threads can free the objects of a thread
+// that already exited. Hence, pools are never destroyed; new threads recycle them instead.
+struct MemoryPoolSlot {
+	MemoryPoolSlot()
 	: pool{&global_memory_domain.get()} {}
 
 	MemoryPool pool;
+	// Protected by parked_pools_lock.
+	MemoryPoolSlot *next_parked{nullptr};
 };
 
-constinit thread_local mlibc::lazy_eternal<MemoryPoolPackage> thread_memory_pool_package;
+constinit FutexLock parked_pools_lock;
+// Pools of exited threads.
+constinit MemoryPoolSlot *parked_pools = nullptr;
+
+constinit thread_local MemoryPoolSlot *thread_pool_slot = nullptr;
+
+MemoryPoolSlot *acquirePoolSlot() {
+	{
+		frg::unique_lock lock{parked_pools_lock};
+		if (auto slot = parked_pools) {
+			parked_pools = slot->next_parked;
+			return slot;
+		}
+	}
+
+	void *ptr;
+	size_t size = (sizeof(MemoryPoolSlot) + mlibc::page_size - 1) & ~(mlibc::page_size - 1);
+	__ensure(!mlibc::sysdep<AnonAllocate>(size, &ptr));
+	return new (ptr) MemoryPoolSlot;
+}
+
+} // namespace
 
 MemoryPool &getMemoryPool() {
-	return thread_memory_pool_package.get().pool;
+	auto slot = thread_pool_slot;
+	if (!slot) [[unlikely]] {
+		slot = acquirePoolSlot();
+		thread_pool_slot = slot;
+	}
+	return slot->pool;
 }
+
+namespace mlibc {
+
+void park_thread_memory_pool() {
+	auto slot = thread_pool_slot;
+	if (!slot)
+		return;
+	thread_pool_slot = nullptr;
+
+	frg::unique_lock lock{parked_pools_lock};
+	slot->next_parked = parked_pools;
+	parked_pools = slot;
+}
+
+void reset_memory_pools_after_fork() {
+	parked_pools_lock.reset_after_fork();
+}
+
+} // namespace mlibc
 
 constinit mlibc::lazy_eternal<MemoryAllocator> global_allocator;
 
@@ -256,6 +307,14 @@ constinit mlibc::lazy_eternal<MemoryAllocator> global_debug_allocator;
 MemoryAllocator &getAllocator() {
 	return global_debug_allocator.get();
 }
+
+namespace mlibc {
+
+void park_thread_memory_pool() {}
+
+void reset_memory_pools_after_fork() {}
+
+} // namespace mlibc
 
 #endif /* !MLIBC_DEBUG_ALLOCATOR */
 

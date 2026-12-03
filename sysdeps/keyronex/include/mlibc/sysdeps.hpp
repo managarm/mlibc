@@ -112,6 +112,7 @@ using Sysdeps = SysdepOf<KeyronexSysdepTags, Tag>;
 
 struct SysdepTraits {
 	static constexpr bool usesRtNetlink = false;
+	static constexpr bool cloneClearsTid = false;
 };
 
 } // namespace mlibc

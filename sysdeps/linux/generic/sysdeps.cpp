@@ -255,7 +255,7 @@ void Sysdeps<ThreadExit>::operator()() {
 int Sysdeps<Clone>::operator()(void *tp, pid_t *pid_out, void *stack) {
 	unsigned long flags = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND
 		| CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS
-		| CLONE_PARENT_SETTID;
+		| CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
 
 #if defined(__i386__)
 	/* get the entry number, as we don't request a new one here */
@@ -277,7 +277,8 @@ int Sysdeps<Clone>::operator()(void *tp, pid_t *pid_out, void *stack) {
 	tp = reinterpret_cast<void *>(user_desc);
 #endif
 
-	auto ret = __mlibc_spawn_thread(flags, stack, pid_out, nullptr, tp);
+	// pid_out is the TID in the TCB: the kernel sets it now and clears it when the thread is gone.
+	auto ret = __mlibc_spawn_thread(flags, stack, pid_out, pid_out, tp);
 	if (ret < 0)
 		return ret;
 
@@ -570,6 +571,11 @@ int Sysdeps<Fork>::operator()(pid_t *child) {
 	if (int e = sc_error(ret); e)
 			return e;
 	*child = sc_int_result<int>(ret);
+#if !MLIBC_BUILDING_RTLD
+	// The kernel only clears the TID of threads created by sys_clone(); see cloneClearsTid.
+	if (!*child)
+		do_syscall(SYS_set_tid_address, &mlibc::get_current_tcb()->tid);
+#endif
 	return 0;
 }
 

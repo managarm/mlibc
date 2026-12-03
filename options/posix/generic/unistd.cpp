@@ -1375,6 +1375,7 @@ pid_t fork(void) {
 		// update the cached TID in the TCB
 		__atomic_store_n(&self->tid, mlibc::refetch_tid(), __ATOMIC_RELAXED);
 		__dlapi_postfork_rebind(parent_tid);
+		mlibc::reset_memory_pools_after_fork();
 	}
 
 	__dlapi_postfork_finish();

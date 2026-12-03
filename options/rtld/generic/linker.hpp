@@ -363,14 +363,21 @@ struct RuntimeTlsMap {
 	// index zero is reserved and never handed out to an object.
 	frg::vector<SharedObject *, LdsoAllocator> indices;
 
+	struct TcbEntry {
+		Tcb *tcb;
+		// Start of the allocation that holds the TCB and the initial TLS segment.
+		void *allocation;
+	};
+
 	// Track all allocated TCBs.
-	frg::vector<Tcb *, LdsoAllocator> tcbs;
+	frg::vector<TcbEntry, LdsoAllocator> tcbs;
 };
 
 extern frg::manual_box<FutexLock> runtimeTlsMapLock;
 extern frg::manual_box<RuntimeTlsMap> runtimeTlsMap;
 
 Tcb *allocateTcb();
+void freeTcb(Tcb *tcb);
 void initTlsObjects(Tcb *tcb, const frg::vector<SharedObject *, LdsoAllocator> &objects, bool checkInitialized);
 void *accessDtvIndex(size_t index);
 // Tries to access the DTV, if not allocated, or object doesn't have

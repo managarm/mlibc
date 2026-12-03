@@ -79,6 +79,7 @@ all_test_cases = [
 	'posix/pthread_rwlock',
 	'posix/pthread_cond',
 	'posix/pthread_create',
+	'posix/pthread_reclaim',
 	'posix/pthread_cancel',
 	'posix/pthread_atfork',
 	'posix/pthread_cleanup',
@@ -254,6 +255,7 @@ host_libc_noasan_test_cases = [
 	'posix/locale', # encounters memory leaks
 	'ansi/calloc', # does some overflowing
 	'linux/pthread_attr', # encounters memory leaks
+	'posix/pthread_reclaim', # limits its address space and leaks the objects of detached threads
 	'posix/strcoll_l', # glibc leaks memory internally
 	'posix/wcscoll_l', # glibc leaks memory internally
 	'posix/strxfrm_l', # glibc leaks memory internally

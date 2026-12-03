@@ -72,6 +72,16 @@ MemoryAllocator &getAllocator();
 
 #endif // !MLIBC_DEBUG_ALLOCATOR
 
+namespace mlibc {
+
+// Hands the memory pool of the calling thread to future threads. Called when a thread exits.
+void park_thread_memory_pool();
+
+// Called in the child of a fork().
+void reset_memory_pools_after_fork();
+
+} // namespace mlibc
+
 #endif // MLIBC_BUILDING_RTLD
 
 namespace mlibc {

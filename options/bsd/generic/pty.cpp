@@ -11,6 +11,7 @@
 #include <limits.h>
 
 #include <mlibc/all-sysdeps.hpp>
+#include <mlibc/allocator.hpp>
 #include <mlibc/debug.hpp>
 #include <mlibc/dlapi.hpp>
 #include <mlibc/thread.hpp>
@@ -106,6 +107,7 @@ int forkpty(int *mfd, char *name, const struct termios *ios, const struct winsiz
 		// update the cached TID in the TCB
 		__atomic_store_n(&self->tid, mlibc::refetch_tid(), __ATOMIC_RELAXED);
 		__dlapi_postfork_rebind(parent_tid);
+		mlibc::reset_memory_pools_after_fork();
 		__dlapi_postfork_finish();
 
 		if(login_tty(sfd))
