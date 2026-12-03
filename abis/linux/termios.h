@@ -52,7 +52,7 @@ typedef unsigned int tcflag_t;
 #define OFILL 0000100
 #define OFDEL 0000200
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(_XOPEN_SOURCE)
+#if defined(_DEFAULT_SOURCE) || defined(_XOPEN_SOURCE)
 
 #define NLDLY 0000400
 #define NL0 0000000
@@ -109,7 +109,7 @@ typedef unsigned int tcflag_t;
 #define TOSTOP 0000400
 #define IEXTEN 0100000
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE)
+#if defined(_DEFAULT_SOURCE)
 
 #define EXTA    0000016
 #define EXTB    0000017
@@ -119,7 +119,6 @@ typedef unsigned int tcflag_t;
 #define CMSPAR  010000000000
 #define CRTSCTS 020000000000
 
-#define XCASE   0000004
 #define ECHOCTL 0001000
 #define ECHOPRT 0002000
 #define ECHOKE  0004000
@@ -129,6 +128,10 @@ typedef unsigned int tcflag_t;
 
 #define XTABS 0014000
 
+#endif
+
+#if defined(_DEFAULT_SOURCE) || (defined(__MLIBC_XOPEN) && !defined(__MLIBC_XOPEN2K))
+#define XCASE 0000004
 #endif
 
 struct termios {

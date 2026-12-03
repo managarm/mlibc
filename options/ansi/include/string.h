@@ -62,7 +62,7 @@ size_t strlen(const char *__s);
 /* POSIX extensions. */
 #if defined(_GNU_SOURCE)
 char *strerror_r(int __errnum, char *__buffer, size_t __size) __asm__("__gnu_strerror_r");
-#else
+#elif defined(__MLIBC_XOPEN2K)
 int strerror_r(int __errnum, char *__buffer, size_t __size);
 #endif
 

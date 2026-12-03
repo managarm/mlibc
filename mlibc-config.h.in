@@ -10,6 +10,8 @@
 #undef __MLIBC_POSIX2008
 #undef __MLIBC_POSIX2024
 #undef __MLIBC_XOPEN
+#undef __MLIBC_XOPEN_EXTENDED
+#undef __MLIBC_XOPEN2K
 
 /* TODO: handle C spec revisions */
 
@@ -28,7 +30,8 @@
 	|| (!defined(__STRICT_ANSI__) \
 	&& !defined(_POSIX_SOURCE) \
 	&& !defined(_POSIX_C_SOURCE) \
-	&& !defined(_XOPEN_SOURCE)))
+	&& !defined(_XOPEN_SOURCE))) \
+	|| defined(_BSD_SOURCE) || defined(_SVID_SOURCE)
 #	undef _DEFAULT_SOURCE
 #	define _DEFAULT_SOURCE	1
 #endif
@@ -36,6 +39,11 @@
 #if !defined(_XOPEN_SOURCE) && _XOPEN_SOURCE_EXTENDED
 #	define _XOPEN_SOURCE 500
 #endif /* !defined(_XOPEN_SOURCE) && _XOPEN_SOURCE_EXTENDED */
+
+#if defined(_XOPEN_SOURCE) && \
+    ((_XOPEN_SOURCE - 0) >= 500 || defined(_XOPEN_SOURCE_EXTENDED))
+#	define __MLIBC_XOPEN_EXTENDED 1
+#endif
 
 #if defined(_POSIX_SOURCE) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 1
@@ -93,6 +101,11 @@
 #	define __MLIBC_XOPEN 700
 #elif defined(_XOPEN_SOURCE) && (_XOPEN_SOURCE-0) >= 800
 #	define __MLIBC_XOPEN 800
+#endif
+
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2001) \
+	|| (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN >= 600)
+#	define __MLIBC_XOPEN2K 1
 #endif
 
 #mesondefine __MLIBC_ABI

@@ -25,11 +25,11 @@ pid_t wait(int *__status);
 int waitid(idtype_t __idtype, id_t __id, siginfo_t *__siginfo, int __flags);
 pid_t waitpid(pid_t __pid, int *__status, int __flags);
 
-#if defined(_DEFAULT_SOURCE) || (__MLIBC_POSIX1 && !__MLIBC_POSIX2001)
+#if defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN_EXTENDED && !__MLIBC_XOPEN2K)
 struct rusage;
 
 pid_t wait3(int *__status, int __options, struct rusage *__ru);
-#endif /* defined(_DEFAULT_SOURCE) || (__MLIBC_POSIX1 && !__MLIBC_POSIX2001) */
+#endif /* defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN_EXTENDED && !__MLIBC_XOPEN2K) */
 
 #if defined(_DEFAULT_SOURCE)
 pid_t wait4(pid_t __pid, int *__status, int __options, struct rusage *__ru);
