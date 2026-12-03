@@ -304,8 +304,10 @@ struct Relocation {
 			case Addend::Explicit:
 				return addend_;
 			case Addend::Implicit: {
-				auto ptr = reinterpret_cast<elf_addr *>(object_->baseAddress + offset_);
-				return *ptr;
+				auto ptr = reinterpret_cast<uint8_t *>(object_->baseAddress + offset_);
+				elf_addr out;
+				memcpy(&out, ptr, sizeof(out));
+				return out;
 			}
 		}
 		__builtin_unreachable();
