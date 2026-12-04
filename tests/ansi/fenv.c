@@ -47,13 +47,17 @@ void test1() {
 	feclearexcept(FE_DIVBYZERO);
 	assert(fetestexcept(FE_ALL_EXCEPT) == 0);
 
+	#ifdef FE_UPWARD
 	fesetround(FE_UPWARD);
 	assert(fegetround() == FE_UPWARD);
 	test_rounding(8388610.0f, 2.0f);
+	#endif
 
+	#ifdef FE_DOWNWARD
 	fesetround(FE_DOWNWARD);
 	assert(fegetround() == FE_DOWNWARD);
 	test_rounding(8388609.0f, 1.0f);
+	#endif
 
 	fesetround(FE_TONEAREST);
 	assert(fegetround() == FE_TONEAREST);
