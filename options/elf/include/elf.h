@@ -368,6 +368,19 @@ enum {
 	R_LARCH_IRELATIVE = 12
 };
 
+enum {
+	R_SH_NONE = 0,
+	R_SH_DIR32 = 1,
+	R_SH_REL32 = 2,
+	R_SH_TLS_DTPMOD32 = 149,
+	R_SH_TLS_DTPOFF32 = 150,
+	R_SH_TLS_TPOFF32 = 151,
+	R_SH_COPY = 162,
+	R_SH_GLOB_DAT = 163,
+	R_SH_JMP_SLOT = 164,
+	R_SH_RELATIVE = 165
+};
+
 typedef struct {
 	Elf32_Addr r_offset;
 	Elf32_Word r_info;
