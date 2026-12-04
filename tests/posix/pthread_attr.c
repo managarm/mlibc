@@ -142,6 +142,8 @@ static void *stackaddr_worker(void *arg) {
 	asm volatile ("move.l %%sp, %0" : "=r"(sp));
 #elif defined (__loongarch64)
 	asm volatile ("move %0, $sp" : "=r"(sp));
+#elif defined (__sh__)
+	asm volatile ("mov sp, %0" : "=r"(sp));
 #else
 #	error Unknown architecture
 #endif
