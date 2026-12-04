@@ -211,6 +211,8 @@ static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 88);
 // TCB, so similarly to as on RISC-V, we need to keep the value in
 // sysdeps/linux/m68k/cp_syscall.S up-to-date.
 static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 0x2C);
+#elif defined(__sh__)
+static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 0x2C);
 #elif defined(__loongarch64)
 static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 88);
 #else
