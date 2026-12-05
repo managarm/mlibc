@@ -13,7 +13,11 @@ int main() {
 #define NO_OPTIMIZE(x) asm volatile("" :: "r,m" (x) : "memory")
 
 static void div_by_zero() {
+	#if defined(__sh__) && defined(__SH_FPU_DOUBLE__)
+	volatile double zero = 0.0;
+	#else
 	volatile float zero = 0.0f;
+	#endif
 	NO_OPTIMIZE(69.0f / zero);
 }
 
