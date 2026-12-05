@@ -245,6 +245,7 @@ endif
 
 lacks_qword_atomics = host_machine.cpu_family() in [
 	'm68k',
+	'sh4',
 ]
 
 if get_option('mlibc_abi') == 'next'
