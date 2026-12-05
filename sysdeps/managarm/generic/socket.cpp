@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 
 #include <bits/errors.hpp>
+#include <frg/utility.hpp>
 #include <fs.frigg_bragi.hpp>
 #include <mlibc/all-sysdeps.hpp>
 #include <mlibc/allocator.hpp>
@@ -306,7 +307,8 @@ int Sysdeps<GetSockopt>::operator()(int fd, int layer, int number, void *__restr
 		managarm::fs::GetSockOpt<SysdepsAllocator> req(getSysdepsAllocator());
 		req.set_layer(layer);
 		req.set_number(number);
-		req.set_optlen(size ? *size : 0);
+		socklen_t optlen = size ? *size : 0;
+		req.set_optlen(optlen);
 
 		auto [offer, send_req, send_creds, recv_resp] = exchangeMsgsSync(
 		    handle,
@@ -324,10 +326,13 @@ int Sysdeps<GetSockopt>::operator()(int fd, int layer, int number, void *__restr
 
 		managarm::fs::SvrResponse<SysdepsAllocator> resp(getSysdepsAllocator());
 		resp.ParseFromArray(recv_resp.data(), recv_resp.length());
-		*size = resp.size();
+		// Never let the reported size exceed the caller's buffer.
+		auto length = static_cast<socklen_t>(frg::min(static_cast<uint64_t>(resp.size()), static_cast<uint64_t>(optlen)));
+		if (size)
+			*size = length;
 
 		auto [recv_buffer] =
-		    exchangeMsgsSync(offer.descriptor().getHandle(), helix_ng::recvBuffer(buffer, *size));
+		    exchangeMsgsSync(offer.descriptor().getHandle(), helix_ng::recvBuffer(buffer, length));
 		HEL_CHECK(recv_buffer.error());
 
 		return resp.error() | toErrno;
