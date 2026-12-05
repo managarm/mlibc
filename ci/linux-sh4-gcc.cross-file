@@ -1,0 +1,13 @@
+[binaries]
+c = 'sh4-linux-gnu-gcc'
+cpp = 'sh4-linux-gnu-g++'
+exe_wrapper = 'qemu-sh4'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'sh4'
+cpu = 'sh4'
+endian = 'little'
+
+[properties]
+skip_sanity_check = true

@@ -229,6 +229,9 @@ packages:
             "loongarch64")
               LINUX_ARCH="loongarch"
               ;;
+            "sh4")
+              LINUX_ARCH="sh"
+              ;;
           esac
           make O=@THIS_COLLECT_DIR@ ARCH="$LINUX_ARCH" headers_install
 
