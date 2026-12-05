@@ -137,7 +137,7 @@ int main() {
 		assert(y == 0xfffff100);
 	})
 
-#if !defined(__i386__) && !defined(__m68k__)
+#if __LONG_MAX__ != 0x7fffffff
 	TESTCASE(L"fffffffff100", {
 		unsigned long y = 0;
 		fwscanf(fp, L"%lx", &y);
