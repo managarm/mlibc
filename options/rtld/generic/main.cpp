@@ -96,13 +96,12 @@ void __mlibc_sysdep_rtld_postfork() { }
 // Use a PC-relative instruction sequence to find our runtime load address.
 [[gnu::always_inline]]
 inline uintptr_t getLdsoBase() {
-#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__loongarch64)
+#if defined(__x86_64__)
 	// On x86_64, the first GOT entry holds the link-time address of _DYNAMIC.
-	// TODO: This isn't guaranteed on AArch64, so this might fail with some linkers.
 	auto linktime_dynamic = reinterpret_cast<uintptr_t>(_GLOBAL_OFFSET_TABLE_[0]);
 	auto runtime_dynamic = reinterpret_cast<uintptr_t>(_DYNAMIC);
 	return runtime_dynamic - linktime_dynamic;
-#elif defined(__riscv)
+#elif defined(__riscv) || defined(__loongarch64) || defined(__i386__)  || defined(__aarch64__)
 	return reinterpret_cast<uintptr_t>(&__ehdr_start);
 #elif defined(__m68k__)
 	uintptr_t *gotpc;
