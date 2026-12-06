@@ -2572,6 +2572,7 @@ int Sysdeps<Readlinkat>::operator()(int dirfd, const char *path, void *data, siz
 
 	managarm::posix::ReadlinkAtRequest<SysdepsAllocator> req(getSysdepsAllocator());
 	req.set_fd(dirfd);
+	req.set_size(max_size);
 	req.set_path(frg::string<SysdepsAllocator>(getSysdepsAllocator(), path));
 
 	auto [offer, send_head, send_tail, recv_resp, recv_data] = exchangeMsgsSync(
