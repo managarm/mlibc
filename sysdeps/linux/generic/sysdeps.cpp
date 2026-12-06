@@ -43,6 +43,15 @@
 #include <sys/syscall.h>
 #include "cxx-syscall.hpp"
 
+#if __MLIBC_POSIX_OPTION
+#include <sys/uio.h>
+#else
+struct iovec {
+	void *iov_base;
+	__mlibc_size iov_len;
+};
+#endif
+
 #if __MLIBC_LINUX_OPTION && !defined(MLIBC_BUILDING_RTLD)
 #include "generic-helpers/netlink.hpp"
 #endif
@@ -71,6 +80,20 @@ namespace {
 [[maybe_unused]] constexpr int IPCOP_shmdt = 22;
 [[maybe_unused]] constexpr int IPCOP_shmget = 23;
 [[maybe_unused]] constexpr int IPCOP_shmctl = 24;
+
+inline std::pair<uint32_t, uint32_t> split_syscall64(auto value) {
+	auto uint = static_cast<uint64_t>(value);
+	return {static_cast<uint32_t>(uint), static_cast<uint32_t>(uint >> 32)};
+}
+
+inline std::pair<uint32_t, uint32_t> split_syscall64_native(auto value) {
+	auto uint = static_cast<uint64_t>(value);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	return {static_cast<uint32_t>(uint), static_cast<uint32_t>(uint >> 32)};
+#else
+	return {static_cast<uint32_t>(uint >> 32), static_cast<uint32_t>(uint)};
+#endif
+}
 
 } // namespace
 
@@ -311,6 +334,9 @@ int Sysdeps<FutexWake>::operator()(int *pointer, bool all) {
 }
 
 int Sysdeps<Open>::operator()(const char *path, int flags, mode_t mode, int *fd) {
+#if __INTPTR_WIDTH__ == 32
+	flags |= O_LARGEFILE;
+#endif
 	auto ret = do_cp_syscall(SYS_openat, AT_FDCWD, path, flags, mode);
 	if(int e = sc_error(ret); e)
 		return e;
@@ -355,7 +381,14 @@ int Sysdeps<Write>::operator()(int fd, const void *buffer, size_t size, ssize_t 
 }
 
 int Sysdeps<Pread>::operator()(int fd, void *buf, size_t n, off_t off, ssize_t *bytes_read) {
+#if __INTPTR_WIDTH__ == 32
+	auto [lo, hi] = split_syscall64(off);
+	struct iovec iov{buf, n};
+	// Use preadv here since it's the same for all arches.
+	auto ret = do_cp_syscall(SYS_preadv, fd, &iov, 1, lo, hi);
+#else
 	auto ret = do_cp_syscall(SYS_pread64, fd, buf, n, off);
+#endif
 	if (int e = sc_error(ret); e)
 		return e;
 	*bytes_read = sc_int_result<ssize_t>(ret);
@@ -363,10 +396,17 @@ int Sysdeps<Pread>::operator()(int fd, void *buf, size_t n, off_t off, ssize_t *
 }
 
 int Sysdeps<Seek>::operator()(int fd, off_t offset, int whence, off_t *new_offset) {
+#if __INTPTR_WIDTH__ == 32
+	auto [lo, hi] = split_syscall64(offset);
+	auto ret = do_syscall(SYS__llseek, fd, hi, lo, new_offset, whence);
+	if(int e = sc_error(ret); e)
+		return e;
+#else
 	auto ret = do_syscall(SYS_lseek, fd, offset, whence);
 	if(int e = sc_error(ret); e)
 		return e;
 	*new_offset = sc_int_result<off_t>(ret);
+#endif
 	return 0;
 }
 
@@ -680,7 +720,14 @@ int Sysdeps<Writev>::operator()(int fd, const struct iovec *iovs, int iovc, ssiz
 }
 
 int Sysdeps<Pwrite>::operator()(int fd, const void *buf, size_t n, off_t off, ssize_t *bytes_written) {
+#if __INTPTR_WIDTH__ == 32
+	auto [lo, hi] = split_syscall64(off);
+	struct iovec iov{const_cast<void *>(buf), n};
+	// Use pwritev here since it's the same for all arches.
+	auto ret = do_cp_syscall(SYS_pwritev, fd, &iov, 1, lo, hi);
+#else
 	auto ret = do_cp_syscall(SYS_pwrite64, fd, buf, n, off);
+#endif
 	if (int e = sc_error(ret); e)
 		return e;
 	*bytes_written = sc_int_result<ssize_t>(ret);
@@ -790,27 +837,46 @@ int Sysdeps<Readlinkat>::operator()(int dirfd, const char *path, void *buffer, s
 }
 
 int Sysdeps<Truncate>::operator()(const char *path, off_t length) {
+#if __INTPTR_WIDTH__ == 32
+	auto [lo, hi] = split_syscall64_native(length);
+	auto ret = do_syscall(SYS_truncate64, path, lo, hi);
+#else
 	auto ret = do_syscall(SYS_truncate, path, length);
+#endif
 	if (int e = sc_error(ret); e)
 		return e;
 	return 0;
 }
 
 int Sysdeps<Ftruncate>::operator()(int fd, off_t size) {
+#if __INTPTR_WIDTH__ == 32
+	auto [lo, hi] = split_syscall64_native(size);
+	auto ret = do_syscall(SYS_ftruncate64, fd, lo, hi);
+#else
 	auto ret = do_syscall(SYS_ftruncate, fd, size);
+#endif
 	if (int e = sc_error(ret); e)
 		return e;
 	return 0;
 }
 
 int Sysdeps<Fallocate>::operator()(int fd, off_t offset, off_t size) {
+#if __INTPTR_WIDTH__ == 32
+	auto [off_lo, off_hi] = split_syscall64_native(offset);
+	auto [size_lo, size_hi] = split_syscall64_native(size);
+	auto ret = do_syscall(SYS_fallocate, fd, 0, off_lo, off_hi, size_lo, size_hi);
+#else
 	auto ret = do_syscall(SYS_fallocate, fd, 0, offset, size);
+#endif
 	if (int e = sc_error(ret); e)
 		return e;
 	return 0;
 }
 
 int Sysdeps<Openat>::operator()(int dirfd, const char *path, int flags, mode_t mode, int *fd) {
+#if __INTPTR_WIDTH__ == 32
+	flags |= O_LARGEFILE;
+#endif
 	auto ret = do_syscall(SYS_openat, dirfd, path, flags, mode);
 	if (int e = sc_error(ret); e)
 		return e;
@@ -1281,7 +1347,13 @@ int Sysdeps<Ttyname>::operator()(int fd, char *buf, size_t size) {
 }
 
 int Sysdeps<Fadvise>::operator()(int fd, off_t offset, off_t length, int advice) {
+#if __INTPTR_WIDTH__ == 32
+	auto [off_lo, off_hi] = split_syscall64_native(offset);
+	auto [len_lo, len_hi] = split_syscall64_native(length);
+	auto ret = do_syscall(SYS_fadvise64_64, fd, off_lo, off_hi, len_lo, len_hi, advice);
+#else
 	auto ret = do_syscall(SYS_fadvise64, fd, offset, length, advice);
+#endif
 	if(int e = sc_error(ret); e)
 		return e;
 	return 0;
@@ -3129,7 +3201,11 @@ void Sysdeps<Freeifaddrs>::operator()(struct ifaddrs *ifa) {
 #endif // !defined(MLIBC_BUILDING_RTLD)
 
 int Sysdeps<Sendfile>::operator()(int outfd, int infd, off_t *offset, size_t count, ssize_t *out) {
+#if __INTPTR_WIDTH__ == 32
+	auto ret = do_syscall(SYS_sendfile64, outfd, infd, offset, count);
+#else
 	auto ret = do_syscall(SYS_sendfile, outfd, infd, offset, count);
+#endif
 	if(int e = sc_error(ret); e) {
 		return e;
 	}
