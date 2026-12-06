@@ -796,14 +796,14 @@ int Sysdeps<Truncate>::operator()(const char *path, off_t length) {
 	return 0;
 }
 
-int Sysdeps<Ftruncate>::operator()(int fd, size_t size) {
+int Sysdeps<Ftruncate>::operator()(int fd, off_t size) {
 	auto ret = do_syscall(SYS_ftruncate, fd, size);
 	if (int e = sc_error(ret); e)
 		return e;
 	return 0;
 }
 
-int Sysdeps<Fallocate>::operator()(int fd, off_t offset, size_t size) {
+int Sysdeps<Fallocate>::operator()(int fd, off_t offset, off_t size) {
 	auto ret = do_syscall(SYS_fallocate, fd, 0, offset, size);
 	if (int e = sc_error(ret); e)
 		return e;

@@ -2622,7 +2622,7 @@ int Sysdeps<Rmdir>::operator()(const char *path) {
 	return 0;
 }
 
-int Sysdeps<Ftruncate>::operator()(int fd, size_t size) {
+int Sysdeps<Ftruncate>::operator()(int fd, off_t size) {
 	SignalGuard sguard;
 
 	auto handle = getHandleForFd(fd);
@@ -2650,7 +2650,7 @@ int Sysdeps<Ftruncate>::operator()(int fd, size_t size) {
 	return 0;
 }
 
-int Sysdeps<Fallocate>::operator()(int fd, off_t offset, size_t size) {
+int Sysdeps<Fallocate>::operator()(int fd, off_t offset, off_t size) {
 	SignalGuard sguard;
 
 	auto handle = getHandleForFd(fd);

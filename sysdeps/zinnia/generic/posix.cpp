@@ -193,7 +193,7 @@ int Sysdeps<Rmdir>::operator()(const char *path) {
 	return zinnia_syscall(SYSCALL_RMDIRAT, AT_FDCWD, (size_t)path).error;
 }
 
-int Sysdeps<Ftruncate>::operator()(int fd, size_t size) {
+int Sysdeps<Ftruncate>::operator()(int fd, off_t size) {
 	return zinnia_syscall(SYSCALL_FTRUNCATE, fd, size).error;
 }
 
@@ -205,7 +205,7 @@ int Sysdeps<Fadvise>::operator()(int fd, off_t offset, off_t length, int advice)
 	return zinnia_syscall(SYSCALL_FADVISE, fd, offset, length, advice).error;
 }
 
-int Sysdeps<Fallocate>::operator()(int fd, off_t offset, size_t size) {
+int Sysdeps<Fallocate>::operator()(int fd, off_t offset, off_t size) {
 	return zinnia_syscall(SYSCALL_FALLOCATE, fd, offset, size).error;
 }
 
