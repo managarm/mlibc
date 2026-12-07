@@ -38,6 +38,9 @@ extern "C" {
 #define MS_ACTIVE (1 << 30)
 #define MS_NOUSER (1 << 31)
 
+#define MS_MGC_VAL 0xc0ed0000
+#define MS_MGC_MSK 0xffff0000
+
 #define MNT_FORCE 1
 #define MNT_DETACH 2
 #define MNT_EXPIRE 4
