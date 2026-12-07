@@ -243,6 +243,10 @@ if default_library_paths.length() == 0
 	endif
 endif
 
+atomics = host_machine.cpu_family() in [
+	'm68k',
+]
+
 if get_option('mlibc_abi') == 'next'
 	mlibc_abi = 8
 else
@@ -523,7 +527,6 @@ internal_sources = [
 	'options/internal/gcc/guard-abi.cpp',
 	'options/internal/gcc-extra/cxxabi.cpp',
 	'options/internal' / host_machine.cpu_family() / 'assembly-asserts.cpp',
-	'options/internal' / host_machine.cpu_family() / 'atomics.cpp',
 	'options/internal' / host_machine.cpu_family() / 'setjmp.S',
 	'options/internal' / host_machine.cpu_family() / 'fenv.S',
 ]
@@ -603,6 +606,7 @@ static_cpp_args = []
 ld_cpp_args = []
 libc_cpp_args = []
 
+subdir('options/atomics')
 subdir('options/elf')
 subdir('options/ansi')
 subdir('options/posix')
