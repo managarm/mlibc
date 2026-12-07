@@ -12,12 +12,17 @@
 
 namespace mlibc {
 
-int Sysdeps<Mount>::operator()(const char *source, const char *target, const char *fstype, unsigned long, const void *data) {
+int Sysdeps<Mount>::operator()(const char *source, const char *target, const char *fstype, unsigned long flags, const void *data) {
+	// Legacy unused magic value that some programs might pass.
+	if((flags & MS_MGC_MSK) == MS_MGC_VAL)
+		flags &= ~static_cast<unsigned long>(MS_MGC_MSK);
+
 	SignalGuard sguard;
 
 	const char *mountData = static_cast<const char *>(data);
 
 	managarm::posix::MountRequest<SysdepsAllocator> req(getSysdepsAllocator());
+	req.set_flags(flags);
 	req.set_path(frg::string<SysdepsAllocator>(getSysdepsAllocator(), source ? source : ""));
 	req.set_target_path(frg::string<SysdepsAllocator>(getSysdepsAllocator(), target ? target : ""));
 	req.set_fs_type(frg::string<SysdepsAllocator>(getSysdepsAllocator(), fstype ? fstype : ""));
