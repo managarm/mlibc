@@ -94,6 +94,8 @@ inline int operator|(managarm::fs::Errors e, ToErrno) {
 			return EBUSY;
 		case managarm::fs::Errors::NO_MEMORY:
 			return ENOMEM;
+		case managarm::fs::Errors::READONLY_FILESYSTEM:
+			return EROFS;
 	}
 
 	mlibc::panicLogger() << "unhandled managarm::fs::Errors " << static_cast<int32_t>(e)
@@ -173,6 +175,8 @@ inline int operator|(managarm::posix::Errors e, ToErrno) {
 			return EXDEV;
 		case managarm::posix::Errors::NO_DEVICE:
 			return ENODEV;
+		case managarm::posix::Errors::READONLY_FILESYSTEM:
+			return EROFS;
 	}
 
 	mlibc::panicLogger() << "unhandled managarm::posix::Errors " << static_cast<int32_t>(e)
