@@ -322,12 +322,20 @@ int Sysdeps<TpSet>::operator()(void *pointer) {
 }
 
 int Sysdeps<Open>::operator()(const char *path, int flags, mode_t mode, int *fd) {
+	uint32_t proto_flags = 0;
+	if ((flags & O_ACCMODE) == O_RDONLY)
+		proto_flags |= managarm::posix::OpenFlags::OF_RDONLY;
+	else if ((flags & O_ACCMODE) == O_WRONLY)
+		proto_flags |= managarm::posix::OpenFlags::OF_WRONLY;
+	else if ((flags & O_ACCMODE) == O_RDWR)
+		proto_flags |= managarm::posix::OpenFlags::OF_RDWR;
+
 	cacheFileTable();
 	HelAction actions[4];
 
 	managarm::posix::OpenAtRequest<LdsoAllocator> req(getLdsoAllocator());
 	req.set_fd(AT_FDCWD);
-	req.set_flags(flags);
+	req.set_flags(proto_flags);
 	req.set_mode(mode);
 	req.set_path(frg::string<LdsoAllocator>(getLdsoAllocator(), path));
 
