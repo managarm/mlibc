@@ -592,6 +592,11 @@ struct Tcgetsid {};
 struct Tcgetpgrp {};
 // int tcsetpgrp(int fd, pid_t pgrp);
 struct Tcsetpgrp {};
+// int sys_posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *file_actions,
+//		const posix_spawnattr_t *attrs, char *const argv[], char *const envp[], bool search_path);
+// // Optional. Replaces the generic fork-and-exec posix_spawn() and posix_spawnp() for systems
+// // that create processes directly. 
+struct PosixSpawn {};
 #endif // __MLIBC_POSIX_OPTION
 
 #if __MLIBC_LINUX_OPTION
