@@ -20,11 +20,6 @@
  * include it's contents here
  */
 
-#define FDOP_CLOSE 1
-#define FDOP_DUP2 2
-#define FDOP_OPEN 3
-#define FDOP_CHDIR 4
-#define FDOP_FCHDIR 5
 
 namespace {
 /*
@@ -244,6 +239,11 @@ int posix_spawn_impl(pid_t *__restrict res, const char *__restrict path,
 		const posix_spawnattr_t *__restrict attrs,
 		char *const argv[], char *const envp[],
 		int exec_fn(const char *path, char *const argv[], char *const env[])) {
+	// systems that create processes directly implement the whole call themselves.
+	// posix_spawnp() is the only caller that passes something other than execve.
+	if constexpr (mlibc::IsImplemented<PosixSpawn>)
+		return mlibc::sysdep_or_enosys<PosixSpawn>(res, path, file_actions, attrs, argv, envp, exec_fn != execve);
+
 	pid_t pid;
 	int ec = 0, cs;
 	struct args args;

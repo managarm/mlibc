@@ -5,6 +5,12 @@
 #include <mlibc/thread-types.hpp>
 #include <spawn.h>
 
+#define FDOP_CLOSE 1
+#define FDOP_DUP2 2
+#define FDOP_OPEN 3
+#define FDOP_CHDIR 4
+#define FDOP_FCHDIR 5
+
 struct __mlibc_spawnattr {
 	template <typename T>
 	    requires std::is_same_v<std::remove_cv_t<T>, posix_spawnattr_t>

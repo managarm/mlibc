@@ -24,6 +24,11 @@
 
 #include <mlibc/sysdep-tags.hpp>
 
+#if __MLIBC_POSIX_OPTION
+// posix_spawn_file_actions_t and posix_spawnattr_t, outside namespace mlibc
+#include <spawn.h>
+#endif
+
 namespace mlibc {
 
 template<typename Tag>
@@ -288,6 +293,8 @@ SYSDEP_FUNC(AioReturn, struct aiocb *cb, ssize_t *out);
 SYSDEP_FUNC(Tcgetsid, int fd, pid_t *sid_out);
 SYSDEP_FUNC(Tcgetpgrp, int fd, pid_t *pgrp_out);
 SYSDEP_FUNC(Tcsetpgrp, int fd, pid_t pgrp);
+SYSDEP_FUNC(PosixSpawn, pid_t *pid, const char *path, const posix_spawn_file_actions_t *file_actions,
+		const posix_spawnattr_t *attrs, char *const argv[], char *const envp[], bool search_path);
 #endif // __MLIBC_POSIX_OPTION
 
 #if __MLIBC_LINUX_OPTION
