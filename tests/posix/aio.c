@@ -155,15 +155,17 @@ static void test_cancel() {
 	int cres = aio_cancel(fds[0], &cb);
 	assert(cres == AIO_CANCELED || cres == AIO_ALLDONE || cres == AIO_NOTCANCELED);
 
+	// The outcome of the cancellation must be visible once aio_cancel() returns.
+	int err = aio_error(&cb);
+	if (cres == AIO_CANCELED)
+		assert(err == ECANCELED);
+	else if (cres == AIO_ALLDONE)
+		assert(err != EINPROGRESS);
+
 	if (cres != AIO_CANCELED)
 		close(fds[1]);
 
 	wait_for_aio(&cb);
-
-	if (cres == AIO_CANCELED) {
-		assert(aio_error(&cb) == ECANCELED);
-	}
-
 	aio_return(&cb);
 	free(ptr);
 	close(fds[0]);
@@ -267,6 +269,16 @@ static int create_test_file(void) {
 	ssize_t written = write(fd, TEST_STR, TEST_STR_LEN);
 	assert(written == (ssize_t)TEST_STR_LEN);
 	return fd;
+}
+
+static void test_cancel_nothing_outstanding() {
+	int fd = create_test_file();
+
+	int res = aio_cancel(fd, NULL);
+	assert(res == AIO_ALLDONE);
+
+	close(fd);
+	unlink(TEST_FILE);
 }
 
 static void test_invalid_offset() {
@@ -438,6 +450,7 @@ int main() {
 	test_cancel();
 	test_suspend();
 	test_errors();
+	test_cancel_nothing_outstanding();
 	test_invalid_offset();
 	test_suspend_completed();
 	test_large_nbytes();
