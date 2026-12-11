@@ -181,6 +181,7 @@ void io_uring_instance::setup() {
 	struct io_uring_params p;
 	memset(&p, 0, sizeof(p));
 
+	// Note that io_uring file descriptors are always close-on-exec.
 	auto syscall_ret = do_syscall(SYS_io_uring_setup, io_uring_entries, &p);
 	__ensure(!sc_error(syscall_ret));
 	fd = sc_int_result<int>(syscall_ret);
@@ -560,13 +561,6 @@ void setupObserverThread() {
 			aioWorker.ring.setup();
 			aioWorker.ring.register_eventfd(aioWorker.ringFd);
 
-			// Set close-on-exec on the io_uring fd
-			int flags = 0;
-			if (!fcntl_wrapper(&flags, aioWorker.ring.fd, F_GETFL, 0)) {
-				int dummy = 0;
-				fcntl_wrapper(&dummy, aioWorker.ring.fd, F_SETFD, flags | FD_CLOEXEC);
-			}
-
 			struct epoll_event ev{};
 			ev.events = EPOLLIN;
 			ev.data.fd = aioWorker.submissionFd;
@@ -938,24 +932,19 @@ int Sysdeps<AioCancel>::operator()(int fildes, struct aiocb *cb, int *result) {
 }
 
 int Sysdeps<AioError>::operator()(const struct aiocb *cb, int *out) {
-	mlibc::ConstAioCbView cbv{cb};
-	auto state = cbv.get_state();
-
-	switch (state) {
-		case mlibc::AioOpState::success:
+	switch (ConstAioCbView{cb}.get_state()) {
+		case AioOpState::success:
 			*out = cb->__err;
 			return 0;
-		case mlibc::AioOpState::in_progress:
+		case AioOpState::in_progress:
 			*out = EINPROGRESS;
 			return 0;
-		case mlibc::AioOpState::cancelled:
+		case AioOpState::cancelled:
 			*out = ECANCELED;
 			return 0;
-		case mlibc::AioOpState::invalid:
-			errno = EINVAL;
+		default:
 			return EINVAL;
 	}
-	__builtin_unreachable();
 }
 
 int Sysdeps<AioReturn>::operator()(struct aiocb *cb, ssize_t *out) {
