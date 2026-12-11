@@ -295,6 +295,9 @@ struct AioContext {
 	// Protected by the worker lock.
 	AioRequestLocation location = AioRequestLocation::none;
 	io_uring_sqe sqe{};
+	// Copy of the notification taken at submission time, as the aiocb may already be
+	// reused by the time the notification is delivered.
+	struct sigevent sevp{};
 	AioListioContext *listioContext = nullptr;
 
 	// The fields below are protected by the worker lock.
@@ -332,10 +335,32 @@ static void *invokeThreadNotification(void *context) {
 	return nullptr;
 }
 
+int validateSigevent(const struct sigevent *sevp) {
+	switch (sevp->sigev_notify) {
+		case SIGEV_NONE:
+			return 0;
+		case SIGEV_SIGNAL:
+		case SIGEV_THREAD_ID:
+			// SIGEV_SIGNAL is 0, so zero-initialized aiocbs request signal 0, which is not sent.
+			if (sevp->sigev_signo < 0 || sevp->sigev_signo >= _NSIG)
+				return EINVAL;
+			return 0;
+		case SIGEV_THREAD:
+			if (!sevp->sigev_notify_function)
+				return EINVAL;
+			return 0;
+		default:
+			return EINVAL;
+	}
+}
+
 static void handleCompletionNotification(const struct sigevent *sevp) {
-	if (!sevp || sevp->sigev_notify == SIGEV_NONE) {
+	if (sevp->sigev_notify == SIGEV_NONE) {
 		return;
-	} else if (sevp->sigev_notify == SIGEV_SIGNAL) {
+	} else if (sevp->sigev_notify == SIGEV_SIGNAL || sevp->sigev_notify == SIGEV_THREAD_ID) {
+		if (!sevp->sigev_signo)
+			return;
+
 		siginfo_t si{};
 		si.si_signo = sevp->sigev_signo;
 		si.si_code = SI_ASYNCIO;
@@ -343,7 +368,12 @@ static void handleCompletionNotification(const struct sigevent *sevp) {
 		si.si_pid = getpid();
 		si.si_uid = getuid();
 
-		do_syscall(SYS_rt_sigqueueinfo, si.si_pid, si.si_signo, &si);
+		if (sevp->sigev_notify == SIGEV_SIGNAL)
+			do_syscall(SYS_rt_sigqueueinfo, si.si_pid, si.si_signo, &si);
+		else
+			do_syscall(
+			    SYS_rt_tgsigqueueinfo, si.si_pid, sevp->sigev_notify_thread_id, si.si_signo, &si
+			);
 	} else if (sevp->sigev_notify == SIGEV_THREAD) {
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
@@ -368,9 +398,15 @@ static void handleCompletionNotification(const struct sigevent *sevp) {
 		threadContext->func = sevp->sigev_notify_function;
 		threadContext->val = sevp->sigev_value;
 		ret = pthread_create(&pthread, &attr, invokeThreadNotification, threadContext);
-		__ensure(!ret);
+		if (ret) {
+			mlibc::infoLogger() << frg::fmt(
+			    "mlibc: failed to spawn AIO notification thread (error {})", ret
+			) << frg::endlog;
+			frg::destruct(getAllocator(), threadContext);
+		}
 	} else {
-		__ensure(!"unsupported");
+		// sigevents are validated upon submission.
+		__builtin_unreachable();
 	}
 }
 
@@ -459,11 +495,10 @@ PendingNotification completeLocked(AioContext *ctx, std::expected<ssize_t, int> 
 
 	ctx->location = AioRequestLocation::done;
 	ctx->canceled = !result && result.error() == ECANCELED;
-	// The aiocb may be reused as soon as it is marked as complete, so read the notification first.
-	notification.request = aiocb->aio_sigevent;
 	cbv.set_operation_result(result);
 	aiocb->__ctx = nullptr;
 	cbv.set_state(ctx->canceled ? AioOpState::cancelled : AioOpState::success, true);
+	notification.request = ctx->sevp;
 
 	if (auto listio = ctx->listioContext; listio) {
 		// This must be read before decrementing `pending`: afterwards, the lio_listio() call may
@@ -698,6 +733,9 @@ std::expected<AioContext *, int>
 prepareRequest(struct aiocb *cb, AioRequestKind kind, int fsyncFlags = 0) {
 	__ensure(kind != AioRequestKind::cancel);
 
+	if (int e = validateSigevent(&cb->aio_sigevent); e)
+		return std::unexpected{e};
+
 	if (kind == AioRequestKind::read || kind == AioRequestKind::write) {
 		// io_uring would interpret an offset of -1 as "use the file position".
 		if (cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0)
@@ -708,6 +746,7 @@ prepareRequest(struct aiocb *cb, AioRequestKind kind, int fsyncFlags = 0) {
 	ctx->kind = kind;
 	ctx->parent = cb;
 	ctx->fildes = cb->aio_fildes;
+	ctx->sevp = cb->aio_sigevent;
 
 	auto sqe = &ctx->sqe;
 	sqe->fd = cb->aio_fildes;
@@ -781,6 +820,10 @@ int Sysdeps<AioListio>::operator()(
 
 	// The sigevent is ignored for LIO_WAIT.
 	const struct sigevent *notification = (mode == LIO_NOWAIT) ? sevp : nullptr;
+	if (notification) {
+		if (int e = validateSigevent(notification); e)
+			return e;
+	}
 
 	bool hasErrors = false;
 	int count = 0;

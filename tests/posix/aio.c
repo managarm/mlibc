@@ -469,6 +469,53 @@ static void test_lio_only_invalid() {
 	assert(err == EINVAL);
 }
 
+#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+static void test_sigevent() {
+	int fd = create_test_file();
+
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fd;
+	cb.aio_buf = (void *)TEST_STR;
+	cb.aio_nbytes = TEST_STR_LEN;
+	cb.aio_sigevent.sigev_notify = 1234;
+
+	int res = aio_write(&cb);
+	int err = errno;
+	assert(res == -1);
+	assert(err == EINVAL);
+
+	sigset_t set, old;
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR2);
+	int ret = pthread_sigmask(SIG_BLOCK, &set, &old);
+	assert(!ret);
+
+	cb.aio_sigevent.sigev_notify = SIGEV_THREAD_ID;
+	cb.aio_sigevent.sigev_signo = SIGUSR2;
+	cb.aio_sigevent.sigev_notify_thread_id = gettid();
+	cb.aio_sigevent.sigev_value.sival_int = 42;
+	res = aio_write(&cb);
+	assert(res == 0);
+
+	siginfo_t info;
+	struct timespec timeout = {5, 0};
+	int sig = sigtimedwait(&set, &info, &timeout);
+	assert(sig == SIGUSR2);
+	assert(info.si_code == SI_ASYNCIO);
+	assert(info.si_value.sival_int == 42);
+
+	err = aio_error(&cb);
+	assert(err == 0);
+	aio_return(&cb);
+
+	ret = pthread_sigmask(SIG_SETMASK, &old, NULL);
+	assert(!ret);
+	close(fd);
+	unlink(TEST_FILE);
+}
+#endif // !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+
 int main() {
 	snprintf(test_file, sizeof(test_file), TEST_FILE_PREFIX "-%d.tmp", (int)getpid());
 
@@ -490,6 +537,9 @@ int main() {
 	test_large_nbytes();
 	test_lio_wait_ignores_sigevent();
 	test_lio_only_invalid();
+#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+	test_sigevent();
+#endif // !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
 #if !defined(__x86_64__)
 	}
 #endif // !defined(__x86_64__)
