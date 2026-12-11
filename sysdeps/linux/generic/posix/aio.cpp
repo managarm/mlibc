@@ -700,21 +700,30 @@ int Sysdeps<AioListio>::operator()(
 	if (mode != LIO_WAIT && mode != LIO_NOWAIT)
 		return EINVAL;
 
+	auto isValid = [](const struct aiocb *cb) {
+		if (cb->aio_lio_opcode != LIO_READ && cb->aio_lio_opcode != LIO_WRITE)
+			return false;
+		return cb->aio_nbytes <= SSIZE_MAX && cb->aio_offset >= 0;
+	};
+
 	bool hasErrors = false;
 	uint32_t validOpcodes = 0;
 
+	// Invalid entries fail right away, even if no valid entries remain.
 	for (int i = 0; i < n; i++) {
-		if (!list[i])
+		struct aiocb *cb = list[i];
+		if (!cb || cb->aio_lio_opcode == LIO_NOP)
 			continue;
-		if (list[i]->aio_lio_opcode == LIO_READ || list[i]->aio_lio_opcode == LIO_WRITE) {
-			if (list[i]->aio_nbytes > SSIZE_MAX || list[i]->aio_offset < 0) {
-				hasErrors = true;
-			} else {
-				validOpcodes++;
-			}
-		} else if (list[i]->aio_lio_opcode != LIO_NOP) {
+
+		if (!isValid(cb)) {
+			AioCbView cbv{cb};
+			cbv.set_operation_result(std::unexpected{EINVAL});
+			cbv.set_state(AioOpState::success);
 			hasErrors = true;
+			continue;
 		}
+
+		validOpcodes++;
 	}
 
 	if (!validOpcodes) {
@@ -734,36 +743,20 @@ int Sysdeps<AioListio>::operator()(
 	} else {
 		listioContext = frg::construct<AioListioContext>(getAllocator());
 		__atomic_store_n(&listioContext->pending, validOpcodes, __ATOMIC_RELAXED);
-		if (sevp)
-			listioContext->sevp = *sevp;
-		else
-			listioContext->sevp.sigev_notify = SIGEV_NONE;
+		// The sigevent is ignored for LIO_WAIT.
+		listioContext->sevp.sigev_notify = SIGEV_NONE;
 		listioContext->ownedByContext = false;
 	}
 
 	for (int i = 0; i < n; i++) {
 		struct aiocb *cb = list[i];
-		if (!cb || cb->aio_lio_opcode == LIO_NOP)
+		if (!cb || cb->aio_lio_opcode == LIO_NOP || !isValid(cb))
 			continue;
-
-		std::optional<int> opcode = std::nullopt;
-		if (cb->aio_lio_opcode == LIO_READ)
-			opcode = IORING_OP_READ;
-		else if (cb->aio_lio_opcode == LIO_WRITE)
-			opcode = IORING_OP_WRITE;
-
-		if (!opcode || cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0) {
-			AioCbView cbv{cb};
-			cbv.reset_operation_result();
-			cbv.set_operation_result(std::unexpected{EINVAL});
-			cbv.set_state(AioOpState::success);
-			continue;
-		}
 
 		AioCbView cbv{cb};
 		auto ctx = frg::construct<AioContext>(getAllocator(), cb);
 		ctx->sqe = frg::construct<io_uring_sqe>(getAllocator());
-		ctx->sqe->opcode = *opcode;
+		ctx->sqe->opcode = (cb->aio_lio_opcode == LIO_READ) ? IORING_OP_READ : IORING_OP_WRITE;
 		ctx->sqe->fd = cb->aio_fildes;
 		ctx->sqe->addr = reinterpret_cast<uintptr_t>(cb->aio_buf);
 		ctx->sqe->len = (cb->aio_nbytes > maxRwLen) ? maxRwLen : cb->aio_nbytes;

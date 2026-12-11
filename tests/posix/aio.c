@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -339,6 +340,60 @@ static void test_large_nbytes() {
 #endif
 }
 
+static void test_lio_wait_ignores_sigevent() {
+	sigset_t set, old;
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
+	int ret = pthread_sigmask(SIG_BLOCK, &set, &old);
+	assert(!ret);
+
+	int fd = create_test_file();
+
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fd;
+	cb.aio_buf = (void *)TEST_STR;
+	cb.aio_nbytes = TEST_STR_LEN;
+	cb.aio_lio_opcode = LIO_WRITE;
+	struct aiocb *list[1] = {&cb};
+
+	struct sigevent sev;
+	memset(&sev, 0, sizeof(sev));
+	sev.sigev_notify = SIGEV_SIGNAL;
+	sev.sigev_signo = SIGUSR1;
+
+	int res = lio_listio(LIO_WAIT, list, 1, &sev);
+	assert(res == 0);
+	ssize_t written = aio_return(&cb);
+	assert(written == (ssize_t)TEST_STR_LEN);
+
+	sigset_t pending;
+	ret = sigpending(&pending);
+	assert(!ret);
+	int is_pending = sigismember(&pending, SIGUSR1);
+	assert(!is_pending);
+
+	ret = pthread_sigmask(SIG_SETMASK, &old, NULL);
+	assert(!ret);
+	close(fd);
+	unlink(TEST_FILE);
+}
+
+static void test_lio_only_invalid() {
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_lio_opcode = -1;
+	struct aiocb *list[1] = {&cb};
+
+	int res = lio_listio(LIO_WAIT, list, 1, NULL);
+	int err = errno;
+	assert(res == -1);
+	assert(err == EIO);
+
+	err = aio_error(&cb);
+	assert(err == EINVAL);
+}
+
 int main() {
 	snprintf(test_file, sizeof(test_file), TEST_FILE_PREFIX "-%d.tmp", (int)getpid());
 
@@ -355,6 +410,8 @@ int main() {
 	test_errors();
 	test_invalid_offset();
 	test_large_nbytes();
+	test_lio_wait_ignores_sigevent();
+	test_lio_only_invalid();
 #if !defined(__x86_64__)
 	}
 #endif // !defined(__x86_64__)
