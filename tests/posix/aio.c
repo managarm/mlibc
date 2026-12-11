@@ -3,18 +3,23 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
 #ifdef USE_HOST_LIBC
-#define TEST_FILE "aio_test_file-host-libc.tmp"
+#define TEST_FILE_PREFIX "aio_test_file-host-libc"
 #elif defined(USE_CROSS_LIBC)
-#define TEST_FILE "aio_test_file-cross-libc.tmp"
+#define TEST_FILE_PREFIX "aio_test_file-cross-libc"
 #else
-#define TEST_FILE "aio_test_file.tmp"
+#define TEST_FILE_PREFIX "aio_test_file"
 #endif
+
+// The name includes the PID, as multiple instances of this test may run in parallel.
+static char test_file[64];
+#define TEST_FILE test_file
 
 #define TEST_STR "Hello, POSIX AIO!"
 #define TEST_STR_LEN (sizeof(TEST_STR) - 1)
@@ -254,6 +259,8 @@ static void test_errors() {
 }
 
 int main() {
+	snprintf(test_file, sizeof(test_file), TEST_FILE_PREFIX "-%d.tmp", (int)getpid());
+
 	// qemu-user does not support io_uring; disable this test for !x86_64 on GHA.
 #if !defined(__x86_64__)
 	const char *gha = getenv("GITHUB_ACTIONS");
