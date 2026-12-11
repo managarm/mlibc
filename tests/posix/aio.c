@@ -4,8 +4,10 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -296,6 +298,47 @@ static void test_invalid_offset() {
 	unlink(TEST_FILE);
 }
 
+static void test_large_nbytes() {
+#if UINTPTR_MAX > 0xFFFFFFFF
+	size_t len = (size_t)1 << 32;
+	char *buf = mmap(
+	    NULL,
+	    len,
+	    PROT_READ | PROT_WRITE,
+	    MAP_PRIVATE | MAP_ANONYMOUS
+#ifdef MAP_NORESERVE
+	        | MAP_NORESERVE
+#endif
+	    ,
+	    -1,
+	    0
+	);
+	if (buf == MAP_FAILED)
+		return;
+
+	int fd = create_test_file();
+
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fd;
+	cb.aio_buf = buf;
+	cb.aio_nbytes = len;
+
+	int res = aio_read(&cb);
+	assert(res == 0);
+	wait_for_aio(&cb);
+	int err = aio_error(&cb);
+	assert(err == 0);
+	ssize_t ret = aio_return(&cb);
+	assert(ret == (ssize_t)TEST_STR_LEN);
+	assert(!memcmp(buf, TEST_STR, TEST_STR_LEN));
+
+	close(fd);
+	unlink(TEST_FILE);
+	munmap(buf, len);
+#endif
+}
+
 int main() {
 	snprintf(test_file, sizeof(test_file), TEST_FILE_PREFIX "-%d.tmp", (int)getpid());
 
@@ -311,6 +354,7 @@ int main() {
 	test_suspend();
 	test_errors();
 	test_invalid_offset();
+	test_large_nbytes();
 #if !defined(__x86_64__)
 	}
 #endif // !defined(__x86_64__)

@@ -96,6 +96,9 @@ using ConstAioCbView = BasicAioCbView<const struct aiocb>;
 
 namespace {
 
+constexpr size_t maxRwLen =
+    std::numeric_limits<decltype(io_uring_sqe::len)>::max() & ~size_t{0xFFF};
+
 // We use the lowest bits of user_data to signify a cancellation request
 // This is safe as `struct aiocb` is at least uintptr_t-aligned.
 constexpr uintptr_t cancelBit = 1 << 0;
@@ -618,7 +621,7 @@ int Sysdeps<AioRead>::operator()(struct aiocb *cb) {
 	ctx->sqe->opcode = IORING_OP_READ;
 	ctx->sqe->fd = cb->aio_fildes;
 	ctx->sqe->addr = reinterpret_cast<uintptr_t>(cb->aio_buf);
-	ctx->sqe->len = cb->aio_nbytes;
+	ctx->sqe->len = (cb->aio_nbytes > maxRwLen) ? maxRwLen : cb->aio_nbytes;
 	ctx->sqe->off = cb->aio_offset;
 	ctx->sqe->user_data = reinterpret_cast<uintptr_t>(ctx);
 	// TODO: handle ioprio
@@ -644,7 +647,7 @@ int Sysdeps<AioWrite>::operator()(struct aiocb *cb) {
 	ctx->sqe->opcode = IORING_OP_WRITE;
 	ctx->sqe->fd = cb->aio_fildes;
 	ctx->sqe->addr = reinterpret_cast<uintptr_t>(cb->aio_buf);
-	ctx->sqe->len = cb->aio_nbytes;
+	ctx->sqe->len = (cb->aio_nbytes > maxRwLen) ? maxRwLen : cb->aio_nbytes;
 	ctx->sqe->off = cb->aio_offset;
 	ctx->sqe->user_data = reinterpret_cast<uintptr_t>(ctx);
 	// TODO: handle ioprio
@@ -763,7 +766,7 @@ int Sysdeps<AioListio>::operator()(
 		ctx->sqe->opcode = *opcode;
 		ctx->sqe->fd = cb->aio_fildes;
 		ctx->sqe->addr = reinterpret_cast<uintptr_t>(cb->aio_buf);
-		ctx->sqe->len = cb->aio_nbytes;
+		ctx->sqe->len = (cb->aio_nbytes > maxRwLen) ? maxRwLen : cb->aio_nbytes;
 		ctx->sqe->off = cb->aio_offset;
 		ctx->sqe->user_data = reinterpret_cast<uintptr_t>(ctx);
 		ctx->listioContext = listioContext;
