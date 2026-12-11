@@ -257,6 +257,7 @@ struct AioListioContext {
 	// Notification delivery mechanism.
 	struct sigevent sevp;
 	// Set to `true` if the worker is responsible for freeing this struct.
+	// Protected by the worker lock.
 	bool ownedByContext;
 };
 
@@ -891,9 +892,21 @@ int Sysdeps<AioListio>::operator()(
 		if (!pending)
 			break;
 
-		int e = futexWait(&listioContext->pending, pending, nullptr, true);
-		if (e && e != EAGAIN)
-			return e;
+		if (futexWait(&listioContext->pending, pending, nullptr, true) == EINTR) {
+			// Hand the context over to the worker, unless all requests have completed.
+			bool done = false;
+			{
+				int ret = pthread_mutex_lock(&aioWorker.lock);
+				__ensure(ret == 0);
+				frg::scope_exit onExit{[&] { pthread_mutex_unlock(&aioWorker.lock); }};
+
+				done = !__atomic_load_n(&listioContext->pending, __ATOMIC_ACQUIRE);
+				if (!done)
+					listioContext->ownedByContext = true;
+			}
+			if (!done)
+				return EINTR;
+		}
 	}
 	frg::destruct(getAllocator(), listioContext);
 
