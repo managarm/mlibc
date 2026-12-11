@@ -341,6 +341,42 @@ static void test_suspend_completed() {
 	unlink(TEST_FILE);
 }
 
+static void test_suspend_many() {
+	enum { count = 200 };
+	static struct aiocb cbs[count];
+	static const struct aiocb *list[count];
+	static char bufs[count];
+
+	int fds[2];
+	int pipe_ret = pipe(fds);
+	assert(pipe_ret == 0);
+
+	for (int i = 0; i < count; i++) {
+		memset(&cbs[i], 0, sizeof(cbs[i]));
+		cbs[i].aio_fildes = fds[0];
+		cbs[i].aio_buf = &bufs[i];
+		cbs[i].aio_nbytes = 1;
+		int res = aio_read(&cbs[i]);
+		assert(res == 0);
+		list[i] = &cbs[i];
+	}
+
+	struct timespec timeout = {0, 10000000}; // 10ms
+	int res = aio_suspend(list, count, &timeout);
+	int err = errno;
+	assert(res == -1);
+	assert(err == EAGAIN);
+
+	// All reads see EOF now.
+	close(fds[1]);
+	for (int i = 0; i < count; i++) {
+		wait_for_aio(&cbs[i]);
+		ssize_t ret = aio_return(&cbs[i]);
+		assert(ret == 0);
+	}
+	close(fds[0]);
+}
+
 static void test_many_completions() {
 	enum { count = 1000 };
 	static struct aiocb cbs[count];
@@ -533,6 +569,7 @@ int main() {
 	test_cancel_nothing_outstanding();
 	test_invalid_offset();
 	test_suspend_completed();
+	test_suspend_many();
 	test_many_completions();
 	test_large_nbytes();
 	test_lio_wait_ignores_sigevent();

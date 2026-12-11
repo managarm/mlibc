@@ -63,12 +63,10 @@ struct BasicAioCbView {
 	}
 
 	// Atomically set the state with release semantics.
-	inline void set_state(AioOpState state, bool wake = false) const noexcept
+	inline void set_state(AioOpState state) const noexcept
 	    requires(!std::is_const_v<T>)
 	{
 		__atomic_store_n(&cb_->__state, std::to_underlying(state), __ATOMIC_RELEASE);
-		if (wake)
-			sysdep<FutexWake>(&cb_->__state, true);
 	}
 };
 
@@ -454,6 +452,11 @@ struct AioWorkerContext {
 	// not protected by the mutex, as it is only accessed by the worker
 	io_uring_instance ring;
 
+	// Futex word that is incremented whenever a request completes; aio_suspend() waits on it.
+	int completionSeq;
+	// Number of threads waiting in aio_suspend().
+	int suspendWaiters;
+
 	// Submit all requests that are ready to the io_uring.
 	void submitReady();
 	// Handle all available CQEs on the io_uring.
@@ -497,8 +500,13 @@ PendingNotification completeLocked(AioContext *ctx, std::expected<ssize_t, int> 
 	ctx->canceled = !result && result.error() == ECANCELED;
 	cbv.set_operation_result(result);
 	aiocb->__ctx = nullptr;
-	cbv.set_state(ctx->canceled ? AioOpState::cancelled : AioOpState::success, true);
+	cbv.set_state(ctx->canceled ? AioOpState::cancelled : AioOpState::success);
 	notification.request = ctx->sevp;
+
+	// Wake up aio_suspend() callers. This pairs with the seq_cst operations in aio_suspend().
+	__atomic_fetch_add(&aioWorker.completionSeq, 1, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&aioWorker.suspendWaiters, __ATOMIC_SEQ_CST))
+		futexWake(&aioWorker.completionSeq);
 
 	if (auto listio = ctx->listioContext; listio) {
 		// This must be read before decrementing `pending`: afterwards, the lio_listio() call may
@@ -805,7 +813,7 @@ int Sysdeps<AioFsync>::operator()(int op, struct aiocb *cb) {
 	int dummy = 0;
 	if (fcntl_wrapper(&dummy, cb->aio_fildes, F_GETFL, 0)) {
 		cbv.set_operation_result(std::unexpected{EBADF});
-		cbv.set_state(AioOpState::success, true);
+		cbv.set_state(AioOpState::success);
 		return EBADF;
 	}
 
@@ -903,66 +911,44 @@ int Sysdeps<AioListio>::operator()(
 	return hasErrors ? EIO : 0;
 }
 
+// This function is async-signal-safe, as required by POSIX.
 int Sysdeps<AioSuspend>::operator()(
     const struct aiocb *const list[], int n, const struct timespec *ts
 ) {
-	frg::vector<struct futex_waitv, MemoryAllocator> waiters{getAllocator()};
+	struct timespec deadline{};
+	if (ts && !time_relative_to_absolute(CLOCK_MONOTONIC, ts, &deadline))
+		return EINVAL;
 
-	// Loop over the `list` once. This checks whether we already see completed requests and builds
-	// the wait list for `futex_waitv`.
-	for (int i = 0; i < n; i++) {
-		if (!list[i])
-			continue;
-
-		auto state = ConstAioCbView(list[i]).get_state();
-		if (state == AioOpState::in_progress) {
-			waiters.emplace_back(
-			    std::to_underlying(AioOpState::in_progress),
-			    reinterpret_cast<uintptr_t>(&list[i]->__state),
-			    2,
-			    0
-			);
-		} else {
-			// Anything that is not in progress counts as completed.
-			return 0;
-		}
-	}
-
-	if (waiters.empty())
-		return 0;
-
-	// futex_waitv seems to use absolute time, while aio_suspend uses relative
-	struct timespec absolute{};
-	if (ts)
-		if (!time_relative_to_absolute(CLOCK_MONOTONIC, ts, &absolute))
-			return EINVAL;
+	__atomic_fetch_add(&aioWorker.suspendWaiters, 1, __ATOMIC_SEQ_CST);
+	frg::scope_exit onExit{[] {
+		__atomic_fetch_sub(&aioWorker.suspendWaiters, 1, __ATOMIC_SEQ_CST);
+	}};
 
 	while (true) {
-		auto ret = do_syscall(
-		    SYS_futex_waitv,
-		    waiters.data(),
-		    waiters.size(),
-		    0,
-		    ts ? &absolute : nullptr,
-		    CLOCK_MONOTONIC
-		);
-		int e = sc_error(ret);
-		if (e == ETIMEDOUT)
-			// translate ETIMEDOUT to EAGAIN
-			return EAGAIN;
-		else if (e && e != EAGAIN)
-			// return errors other than EAGAIN, which tells us to retry
-			return e;
+		// Read the sequence number before looking at the requests, such that we cannot miss
+		// a completion that happens in between.
+		int seq = __atomic_load_n(&aioWorker.completionSeq, __ATOMIC_SEQ_CST);
 
+		bool anyInProgress = false;
 		for (int i = 0; i < n; i++) {
 			if (!list[i])
 				continue;
 
-			auto state = ConstAioCbView(list[i]).get_state();
-
-			if (state != AioOpState::in_progress)
+			// Anything that is not in progress counts as completed.
+			if (ConstAioCbView(list[i]).get_state() != AioOpState::in_progress)
 				return 0;
+			anyInProgress = true;
 		}
+
+		if (!anyInProgress)
+			return 0;
+
+		int e = futexWait(&aioWorker.completionSeq, seq, ts ? &deadline : nullptr, true);
+		if (e == ETIMEDOUT)
+			return EAGAIN;
+		else if (e == EINTR)
+			return EINTR;
+		// Otherwise, a request completed (or the wakeup was spurious); check again.
 	}
 }
 
