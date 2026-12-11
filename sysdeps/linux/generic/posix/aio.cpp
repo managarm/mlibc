@@ -734,17 +734,57 @@ int fcntl_wrapper(int *result, int fd, int cmd, ...) {
 	return ret;
 }
 
-void child_atfork() {
-	close(aioWorker.submissionFd);
-	close(aioWorker.ringFd);
-	close(aioWorker.epollFd);
-	close(aioWorker.ring.fd);
+void prepareFork() {
+	pthread_mutex_lock(&aioWorker.lock);
+}
+
+void parentAfterFork() {
+	pthread_mutex_unlock(&aioWorker.lock);
+}
+
+void childAfterFork() {
+	// Asynchronous I/O operations are not inherited by the child, and the worker thread
+	// does not exist in the child either. Forget about the parent's requests.
+	if (aioWorker.initialized) {
+		close(aioWorker.submissionFd);
+		close(aioWorker.ringFd);
+		close(aioWorker.epollFd);
+		close(aioWorker.ring.fd);
+	}
+
+	// The aiocbs of these requests are still marked as in progress and refer to the contexts,
+	// which would make aio_cancel() and aio_suspend() wait for them forever. Instead, report
+	// them as cancelled. The contexts themselves are leaked.
+	auto detach = [](AioRequestQueue &requests) {
+		while (!requests.empty()) {
+			auto req = requests.pop_front();
+			if (req->kind == AioRequestKind::cancel)
+				continue;
+
+			AioCbView cbv{req->parent};
+			cbv.set_operation_result(std::unexpected{ECANCELED});
+			req->parent->__ctx = nullptr;
+			cbv.set_state(AioOpState::cancelled);
+		}
+	};
+	detach(aioWorker.queue);
+	detach(aioWorker.parked);
+	detach(aioWorker.inFlight);
+	aioWorker.suspendWaiters = 0;
 	__atomic_store_n(&aioWorker.initialized, false, __ATOMIC_RELEASE);
+	pthread_mutex_init(&aioWorker.lock, nullptr);
 }
 
 void setupObserverThread() {
 	if (__atomic_load_n(&aioWorker.initialized, __ATOMIC_ACQUIRE))
 		return;
+
+	// This needs to happen without holding the lock, as fork() takes it via prepareFork().
+	static pthread_once_t atforkOnce = PTHREAD_ONCE_INIT;
+	pthread_once(&atforkOnce, [] {
+		int ret = pthread_atfork(prepareFork, parentAfterFork, childAfterFork);
+		__ensure(ret == 0);
+	});
 
 	int ret = pthread_mutex_lock(&aioWorker.lock);
 	__ensure(ret == 0);
@@ -774,8 +814,6 @@ void setupObserverThread() {
 
 	ret = pthread_create(&aioWorker.pthread, nullptr, aioWorkerThread, nullptr);
 	__ensure(ret == 0);
-
-	pthread_atfork(nullptr, nullptr, child_atfork);
 
 	__atomic_store_n(&aioWorker.initialized, true, __ATOMIC_RELEASE);
 }

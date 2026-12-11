@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -627,6 +628,55 @@ static void test_pipe_writes_are_ordered() {
 }
 
 #if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+// glibc's aio cannot be used in a forked child, as its worker threads do not exist there.
+static void test_fork() {
+	int fds[2];
+	int pipe_ret = pipe(fds);
+	assert(pipe_ret == 0);
+
+	char c;
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fds[0];
+	cb.aio_buf = &c;
+	cb.aio_nbytes = 1;
+	int res = aio_read(&cb);
+	assert(res == 0);
+
+	pid_t pid = fork();
+	assert(pid >= 0);
+	if (!pid) {
+		test_round_trip();
+
+		// The read of the parent is not inherited by the child.
+		res = aio_cancel(fds[0], NULL);
+		assert(res == AIO_ALLDONE);
+		res = aio_cancel(fds[0], &cb);
+		assert(res == AIO_ALLDONE);
+
+		int err = aio_error(&cb);
+		assert(err == ECANCELED);
+
+		const struct aiocb *list[1] = {&cb};
+		struct timespec timeout = {5, 0};
+		res = aio_suspend(list, 1, &timeout);
+		assert(res == 0);
+		_exit(0);
+	}
+
+	int status;
+	pid_t waited = waitpid(pid, &status, 0);
+	assert(waited == pid);
+	assert(WIFEXITED(status));
+	assert(WEXITSTATUS(status) == 0);
+
+	close(fds[1]);
+	wait_for_aio(&cb);
+	ssize_t ret = aio_return(&cb);
+	assert(ret == 0);
+	close(fds[0]);
+}
+
 static void test_sigevent() {
 	int fd = create_test_file();
 
@@ -698,6 +748,7 @@ int main() {
 	test_fsync_waits_for_earlier_requests();
 	test_pipe_writes_are_ordered();
 #if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+	test_fork();
 	test_sigevent();
 #endif // !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
 #if !defined(__x86_64__)
