@@ -627,7 +627,7 @@ static void test_pipe_writes_are_ordered() {
 	close(fds[0]);
 }
 
-#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC) && defined(SIGEV_THREAD_ID)
 // glibc's aio cannot be used in a forked child, as its worker threads do not exist there.
 static void test_fork() {
 	int fds[2];
@@ -747,7 +747,7 @@ int main() {
 	test_lio_only_invalid();
 	test_fsync_waits_for_earlier_requests();
 	test_pipe_writes_are_ordered();
-#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
+#if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC) && defined(SIGEV_THREAD_ID)
 	test_fork();
 	test_sigevent();
 #endif // !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
