@@ -505,6 +505,127 @@ static void test_lio_only_invalid() {
 	assert(err == EINVAL);
 }
 
+static void test_fsync_waits_for_earlier_requests() {
+	int fds[2];
+	int pipe_ret = pipe(fds);
+	assert(pipe_ret == 0);
+
+	char c = 0;
+	struct aiocb read_cb;
+	memset(&read_cb, 0, sizeof(read_cb));
+	read_cb.aio_fildes = fds[0];
+	read_cb.aio_buf = &c;
+	read_cb.aio_nbytes = 1;
+	int res = aio_read(&read_cb);
+	assert(res == 0);
+
+	// Both fsyncs have to wait for the read, as it was queued before.
+	struct aiocb fsync_cb1, fsync_cb2;
+	memset(&fsync_cb1, 0, sizeof(fsync_cb1));
+	fsync_cb1.aio_fildes = fds[0];
+	memset(&fsync_cb2, 0, sizeof(fsync_cb2));
+	fsync_cb2.aio_fildes = fds[0];
+	res = aio_fsync(O_SYNC, &fsync_cb1);
+	assert(res == 0);
+	res = aio_fsync(O_SYNC, &fsync_cb2);
+	assert(res == 0);
+
+	const struct aiocb *list[2] = {&fsync_cb1, &fsync_cb2};
+	struct timespec timeout = {0, 50000000}; // 50ms
+	res = aio_suspend(list, 2, &timeout);
+	int err = errno;
+	assert(res == -1);
+	assert(err == EAGAIN);
+
+	// The fsync did not start yet, so it can be cancelled.
+	res = aio_cancel(fds[0], &fsync_cb1);
+	assert(res == AIO_CANCELED);
+	err = aio_error(&fsync_cb1);
+	assert(err == ECANCELED);
+	aio_return(&fsync_cb1);
+
+	ssize_t written = write(fds[1], "x", 1);
+	assert(written == 1);
+
+	wait_for_aio(&fsync_cb2);
+	err = aio_error(&read_cb);
+	assert(err == 0);
+	aio_return(&fsync_cb2);
+	ssize_t ret = aio_return(&read_cb);
+	assert(ret == 1);
+	assert(c == 'x');
+
+	close(fds[0]);
+	close(fds[1]);
+}
+
+enum { ordered_write_size = 256 * 1024 };
+static char ordered_received[ordered_write_size + 1];
+static size_t ordered_received_size;
+
+static void *ordered_reader(void *arg) {
+	int fd = *(int *)arg;
+	while (ordered_received_size < sizeof(ordered_received)) {
+		ssize_t n = read(
+		    fd,
+		    ordered_received + ordered_received_size,
+		    sizeof(ordered_received) - ordered_received_size
+		);
+		if (n <= 0)
+			break;
+		ordered_received_size += n;
+	}
+	return NULL;
+}
+
+static void test_pipe_writes_are_ordered() {
+	int fds[2];
+	int pipe_ret = pipe(fds);
+	assert(pipe_ret == 0);
+
+	pthread_t reader;
+	int thread_ret = pthread_create(&reader, NULL, ordered_reader, &fds[0]);
+	assert(!thread_ret);
+
+	char *data = malloc(ordered_write_size);
+	assert(data);
+	memset(data, 'a', ordered_write_size);
+
+	struct aiocb cb1, cb2;
+	memset(&cb1, 0, sizeof(cb1));
+	cb1.aio_fildes = fds[1];
+	cb1.aio_buf = data;
+	cb1.aio_nbytes = ordered_write_size;
+	memset(&cb2, 0, sizeof(cb2));
+	cb2.aio_fildes = fds[1];
+	cb2.aio_buf = "b";
+	cb2.aio_nbytes = 1;
+
+	int res = aio_write(&cb1);
+	assert(res == 0);
+	res = aio_write(&cb2);
+	assert(res == 0);
+
+	wait_for_aio(&cb1);
+	wait_for_aio(&cb2);
+	ssize_t ret1 = aio_return(&cb1);
+	ssize_t ret2 = aio_return(&cb2);
+	assert(ret1 > 0);
+	assert(ret2 == 1);
+
+	close(fds[1]);
+	thread_ret = pthread_join(reader, NULL);
+	assert(!thread_ret);
+
+	assert(ordered_received_size == (size_t)(ret1 + ret2));
+	void *b = memchr(ordered_received, 'b', ret1);
+	assert(!b);
+	assert(ordered_received[ret1] == 'b');
+
+	free(data);
+	close(fds[0]);
+}
+
 #if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
 static void test_sigevent() {
 	int fd = create_test_file();
@@ -574,6 +695,8 @@ int main() {
 	test_large_nbytes();
 	test_lio_wait_ignores_sigevent();
 	test_lio_only_invalid();
+	test_fsync_waits_for_earlier_requests();
+	test_pipe_writes_are_ordered();
 #if !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)
 	test_sigevent();
 #endif // !defined(USE_HOST_LIBC) && !defined(USE_CROSS_LIBC)

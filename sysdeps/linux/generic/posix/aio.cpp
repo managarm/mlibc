@@ -272,6 +272,8 @@ enum class AioRequestLocation {
 	none,
 	// Waiting in the worker's queue to be submitted.
 	queued,
+	// Waiting for earlier requests on the same fd to complete before being submitted.
+	parked,
 	// Submitted to the io_uring.
 	inFlight,
 	// Completed; only kept alive while cancellation requests still refer to it.
@@ -291,6 +293,10 @@ struct AioContext {
 	AioRequestKind kind = AioRequestKind::read;
 	struct aiocb *parent = nullptr;
 	int fildes = -1;
+	// For writes: whether the write has to wait for earlier writes on the same fd.
+	bool ordered = false;
+	// Submission order of requests; protected by the worker lock.
+	uint64_t seq = 0;
 	// Protected by the worker lock.
 	AioRequestLocation location = AioRequestLocation::none;
 	io_uring_sqe sqe{};
@@ -435,8 +441,14 @@ struct AioWorkerContext {
 
 	// New requests waiting to be submitted to the io_uring, in submission order.
 	AioRequestQueue queue;
+	// Requests that have to wait for earlier requests on the same fd to complete.
+	// This is the case for aio_fsync() and for writes that must be ordered.
+	AioRequestQueue parked;
 	// Requests that were submitted to the io_uring.
 	AioRequestQueue inFlight;
+
+	// Sequence number for the next request; protected by lock.
+	uint64_t nextSeq = 0;
 
 	// true if the pthread is set up; protected by lock for first-one-wins semantics
 	bool initialized;
@@ -457,6 +469,11 @@ struct AioWorkerContext {
 	int completionSeq;
 	// Number of threads waiting in aio_suspend().
 	int suspendWaiters;
+
+	// Whether `req` has to wait for earlier requests to complete before it may be submitted.
+	bool mustWaitLocked(AioContext *req);
+	// Find the next request that may be submitted and remove it from its list.
+	AioContext *nextReadyLocked();
 
 	// Submit all requests that are ready to the io_uring.
 	void submitReady();
@@ -535,6 +552,57 @@ PendingNotification completeLocked(AioContext *ctx, std::expected<ssize_t, int> 
 	return notification;
 }
 
+bool requestsConflict(const AioContext *later, const AioContext *earlier) {
+	if (earlier->kind == AioRequestKind::cancel || earlier->fildes != later->fildes
+	    || earlier->seq >= later->seq)
+		return false;
+
+	// aio_fsync() covers all requests on the fd that were queued before it.
+	if (later->kind == AioRequestKind::fsync)
+		return true;
+	// Writes on O_APPEND or non-seekable fds happen in the order they were queued.
+	if (later->kind == AioRequestKind::write && later->ordered)
+		return earlier->kind == AioRequestKind::write;
+	return false;
+}
+
+bool AioWorkerContext::mustWaitLocked(AioContext *req) {
+	if (req->kind != AioRequestKind::fsync && !(req->kind == AioRequestKind::write && req->ordered))
+		return false;
+
+	for (auto other : inFlight) {
+		if (requestsConflict(req, other))
+			return true;
+	}
+	for (auto other : parked) {
+		if (requestsConflict(req, other))
+			return true;
+	}
+	return false;
+}
+
+AioContext *AioWorkerContext::nextReadyLocked() {
+	for (auto it = parked.begin(); it != parked.end(); ++it) {
+		auto req = *it;
+		if (!mustWaitLocked(req)) {
+			parked.erase(it);
+			return req;
+		}
+	}
+
+	while (!queue.empty()) {
+		auto req = queue.pop_front();
+		if (mustWaitLocked(req)) {
+			req->location = AioRequestLocation::parked;
+			parked.push_back(req);
+			continue;
+		}
+		return req;
+	}
+
+	return nullptr;
+}
+
 void AioWorkerContext::submitReady() {
 	while (true) {
 		AioContext *req = nullptr;
@@ -544,9 +612,9 @@ void AioWorkerContext::submitReady() {
 			__ensure(ret == 0);
 			frg::scope_exit onExit{[&] { pthread_mutex_unlock(&lock); }};
 
-			if (queue.empty())
+			req = nextReadyLocked();
+			if (!req)
 				return;
-			req = queue.pop_front();
 
 			req->location = AioRequestLocation::inFlight;
 			inFlight.push_back(req);
@@ -651,6 +719,7 @@ void *aioWorkerThread(void *) {
 		read(aioWorker.submissionFd, &val, sizeof(val));
 		read(aioWorker.ringFd, &val, sizeof(val));
 
+		// Completions may unblock parked requests, so handle them first.
 		aioWorker.drainIoUring();
 		aioWorker.submitReady();
 	}
@@ -728,6 +797,7 @@ void enqueueRequests(AioRequestQueue &requests) {
 
 		while (!requests.empty()) {
 			auto req = requests.pop_front();
+			req->seq = aioWorker.nextSeq++;
 			req->location = AioRequestLocation::queued;
 			req->parent->__ctx = req;
 			aioWorker.queue.push_back(req);
@@ -735,6 +805,18 @@ void enqueueRequests(AioRequestQueue &requests) {
 	}
 
 	wakeWorker();
+}
+
+// Writes to O_APPEND or non-seekable fds have to happen in the order they were queued.
+std::expected<bool, int> writeNeedsOrdering(int fd) {
+	int flags = 0;
+	if (fcntl_wrapper(&flags, fd, F_GETFL, 0) || (flags & O_ACCMODE) == O_RDONLY)
+		return std::unexpected{EBADF};
+	if (flags & O_APPEND)
+		return true;
+
+	off_t offset;
+	return sysdep<Seek>(fd, 0, SEEK_CUR, &offset) == ESPIPE;
 }
 
 // Validate an aiocb and build the request for it. On success, the aiocb is marked as in progress.
@@ -745,16 +827,24 @@ prepareRequest(struct aiocb *cb, AioRequestKind kind, int fsyncFlags = 0) {
 	if (int e = validateSigevent(&cb->aio_sigevent); e)
 		return std::unexpected{e};
 
+	bool ordered = false;
 	if (kind == AioRequestKind::read || kind == AioRequestKind::write) {
 		// io_uring would interpret an offset of -1 as "use the file position".
 		if (cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0)
 			return std::unexpected{EINVAL};
+	}
+	if (kind == AioRequestKind::write) {
+		auto needsOrdering = writeNeedsOrdering(cb->aio_fildes);
+		if (!needsOrdering)
+			return std::unexpected{needsOrdering.error()};
+		ordered = *needsOrdering;
 	}
 
 	auto ctx = frg::construct<AioContext>(getAllocator());
 	ctx->kind = kind;
 	ctx->parent = cb;
 	ctx->fildes = cb->aio_fildes;
+	ctx->ordered = ordered;
 	ctx->sevp = cb->aio_sigevent;
 
 	auto sqe = &ctx->sqe;
@@ -1000,6 +1090,7 @@ int Sysdeps<AioCancel>::operator()(int fildes, struct aiocb *cb, int *result) {
 				}
 			};
 			collect(aioWorker.queue);
+			collect(aioWorker.parked);
 			collect(aioWorker.inFlight);
 		}
 
@@ -1013,13 +1104,17 @@ int Sysdeps<AioCancel>::operator()(int fildes, struct aiocb *cb, int *result) {
 				cancel->sqe.opcode = IORING_OP_ASYNC_CANCEL;
 				cancel->sqe.addr = reinterpret_cast<uintptr_t>(target);
 				cancel->sqe.user_data = reinterpret_cast<uintptr_t>(cancel);
+				cancel->seq = aioWorker.nextSeq++;
 				cancel->location = AioRequestLocation::queued;
 				target->cancelRefs++;
 				__atomic_fetch_add(&sync.pending, 1, __ATOMIC_RELAXED);
 				aioWorker.queue.push_back(cancel);
 			} else {
 				// The request was not submitted to the io_uring yet, so it can be completed here.
-				aioWorker.queue.erase(aioWorker.queue.iterator_to(target));
+				auto &requests = (target->location == AioRequestLocation::queued)
+				                     ? aioWorker.queue
+				                     : aioWorker.parked;
+				requests.erase(requests.iterator_to(target));
 				notifications.push_back(completeLocked(target, std::unexpected{ECANCELED}));
 				maybeDestroyLocked(target);
 				sync.anyCanceled = true;
@@ -1032,7 +1127,7 @@ int Sysdeps<AioCancel>::operator()(int fildes, struct aiocb *cb, int *result) {
 		return 0;
 	}
 
-	// Submit the cancellation requests.
+	// Submit the cancellation requests; completed requests might also unblock parked ones.
 	wakeWorker();
 
 	for (auto &notification : notifications)
