@@ -605,7 +605,8 @@ void enqueueWorkerRequest(AioContext *req) {
 } // namespace
 
 int Sysdeps<AioRead>::operator()(struct aiocb *cb) {
-	if (cb->aio_nbytes > SSIZE_MAX)
+	// io_uring would interpret an offset of -1 as "use the file position".
+	if (cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0)
 		return EINVAL;
 
 	__ensure((reinterpret_cast<uintptr_t>(cb) & (sizeof(uintptr_t) - 1)) == 0);
@@ -630,7 +631,8 @@ int Sysdeps<AioRead>::operator()(struct aiocb *cb) {
 }
 
 int Sysdeps<AioWrite>::operator()(struct aiocb *cb) {
-	if (cb->aio_nbytes > SSIZE_MAX)
+	// io_uring would interpret an offset of -1 as "use the file position".
+	if (cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0)
 		return EINVAL;
 
 	__ensure((reinterpret_cast<uintptr_t>(cb) & (sizeof(uintptr_t) - 1)) == 0);
@@ -702,7 +704,7 @@ int Sysdeps<AioListio>::operator()(
 		if (!list[i])
 			continue;
 		if (list[i]->aio_lio_opcode == LIO_READ || list[i]->aio_lio_opcode == LIO_WRITE) {
-			if (list[i]->aio_nbytes > SSIZE_MAX) {
+			if (list[i]->aio_nbytes > SSIZE_MAX || list[i]->aio_offset < 0) {
 				hasErrors = true;
 			} else {
 				validOpcodes++;
@@ -747,7 +749,7 @@ int Sysdeps<AioListio>::operator()(
 		else if (cb->aio_lio_opcode == LIO_WRITE)
 			opcode = IORING_OP_WRITE;
 
-		if (!opcode || cb->aio_nbytes > SSIZE_MAX) {
+		if (!opcode || cb->aio_nbytes > SSIZE_MAX || cb->aio_offset < 0) {
 			AioCbView cbv{cb};
 			cbv.reset_operation_result();
 			cbv.set_operation_result(std::unexpected{EINVAL});

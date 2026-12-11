@@ -258,6 +258,44 @@ static void test_errors() {
 	free((void *)cb_valid.aio_buf);
 }
 
+static int create_test_file(void) {
+	int fd = open(TEST_FILE, O_RDWR | O_CREAT | O_TRUNC, 0666);
+	assert(fd >= 0);
+	ssize_t written = write(fd, TEST_STR, TEST_STR_LEN);
+	assert(written == (ssize_t)TEST_STR_LEN);
+	return fd;
+}
+
+static void test_invalid_offset() {
+	int fd = create_test_file();
+	off_t pos = lseek(fd, 1, SEEK_SET);
+	assert(pos == 1);
+
+	char buf[TEST_STR_LEN];
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fd;
+	cb.aio_buf = buf;
+	cb.aio_nbytes = sizeof(buf);
+	cb.aio_offset = -1;
+
+	// The error may be detected synchronously or asynchronously.
+	int res = aio_read(&cb);
+	if (res == 0) {
+		wait_for_aio(&cb);
+		int err = aio_error(&cb);
+		assert(err == EINVAL);
+		aio_return(&cb);
+	} else {
+		int err = errno;
+		assert(res == -1);
+		assert(err == EINVAL);
+	}
+
+	close(fd);
+	unlink(TEST_FILE);
+}
+
 int main() {
 	snprintf(test_file, sizeof(test_file), TEST_FILE_PREFIX "-%d.tmp", (int)getpid());
 
@@ -272,6 +310,7 @@ int main() {
 	test_cancel();
 	test_suspend();
 	test_errors();
+	test_invalid_offset();
 #if !defined(__x86_64__)
 	}
 #endif // !defined(__x86_64__)
