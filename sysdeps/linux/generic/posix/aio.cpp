@@ -816,13 +816,9 @@ int Sysdeps<AioSuspend>::operator()(
 			    2,
 			    0
 			);
-		} else if (state == AioOpState::success || state == AioOpState::cancelled) {
-			return 0;
 		} else {
-			mlibc::infoLogger() << frg::fmt(
-			    "mlibc: unexpected aiocb status {} in aio_suspend", std::to_underlying(state)
-			) << frg::endlog;
-			__ensure(!"unimplemented");
+			// Anything that is not in progress counts as completed.
+			return 0;
 		}
 	}
 
@@ -858,14 +854,8 @@ int Sysdeps<AioSuspend>::operator()(
 
 			auto state = ConstAioCbView(list[i]).get_state();
 
-			if (state == AioOpState::success || state == AioOpState::cancelled) {
+			if (state != AioOpState::in_progress)
 				return 0;
-			} else if (state != AioOpState::in_progress) {
-				mlibc::infoLogger() << frg::fmt(
-				    "mlibc: unexpected aiocb status {} in aio_suspend", std::to_underlying(state)
-				) << frg::endlog;
-				__ensure(!"unimplemented");
-			}
 		}
 	}
 }

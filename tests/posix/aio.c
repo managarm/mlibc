@@ -299,6 +299,36 @@ static void test_invalid_offset() {
 	unlink(TEST_FILE);
 }
 
+static void test_suspend_completed() {
+	int fd = create_test_file();
+
+	char buf[TEST_STR_LEN];
+	struct aiocb cb;
+	memset(&cb, 0, sizeof(cb));
+	cb.aio_fildes = fd;
+	cb.aio_buf = buf;
+	cb.aio_nbytes = sizeof(buf);
+
+	int res = aio_read(&cb);
+	assert(res == 0);
+	wait_for_aio(&cb);
+
+	const struct aiocb *list[1] = {&cb};
+	struct timespec timeout = {0, 0};
+	res = aio_suspend(list, 1, &timeout);
+	assert(res == 0);
+
+	ssize_t ret = aio_return(&cb);
+	assert(ret == (ssize_t)TEST_STR_LEN);
+
+	// The aiocb no longer refers to an in-progress operation.
+	res = aio_suspend(list, 1, NULL);
+	assert(res == 0);
+
+	close(fd);
+	unlink(TEST_FILE);
+}
+
 static void test_large_nbytes() {
 #if UINTPTR_MAX > 0xFFFFFFFF
 	size_t len = (size_t)1 << 32;
@@ -409,6 +439,7 @@ int main() {
 	test_suspend();
 	test_errors();
 	test_invalid_offset();
+	test_suspend_completed();
 	test_large_nbytes();
 	test_lio_wait_ignores_sigevent();
 	test_lio_only_invalid();
