@@ -4,6 +4,7 @@
 
 #include <bits/ensure.h>
 #include <bits/errors.hpp>
+#include <bragi/helpers-frigg.hpp>
 #include <mlibc/all-sysdeps.hpp>
 #include <mlibc/allocator.hpp>
 #include <mlibc/debug.hpp>
@@ -13,6 +14,30 @@
 
 namespace mlibc {
 
+namespace {
+
+// Receives the tail of a reply whose head was already received into recvHead.
+template <template <typename> typename Reply, typename RecvHead>
+Reply<SysdepsAllocator> recvReplyWithTail(HelHandle conversation, RecvHead &recvHead) CAP_REQUIRES(
+    sysdepAllocatorCapability
+) {
+	auto preamble = bragi::read_preamble(recvHead);
+	__ensure(!preamble.error());
+
+	frg::vector<uint8_t, SysdepsAllocator> tailBuffer{getSysdepsAllocator()};
+	tailBuffer.resize(preamble.tail_size());
+	auto [recvTail] = exchangeMsgsSync(
+	    conversation, helix_ng::recvBuffer(tailBuffer.data(), tailBuffer.size())
+	);
+	HEL_CHECK(recvTail.error());
+
+	auto resp = bragi::parse_head_tail<Reply>(recvHead, tailBuffer, getSysdepsAllocator());
+	__ensure(resp);
+	return std::move(*resp);
+}
+
+} // namespace
+
 int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle handle) CAP_REQUIRES(sysdepAllocatorCapability) {
 	managarm::fs::IoctlRequest<SysdepsAllocator> ioctl_req(getSysdepsAllocator());
 
@@ -20,12 +45,12 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 		case DRM_IOCTL_VERSION: {
 			auto param = reinterpret_cast<drm_version *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
+			managarm::fs::DrmIoctlVersionRequest<SysdepsAllocator> req(getSysdepsAllocator());
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
 			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
@@ -38,46 +63,46 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlVersionReply>(
+			    offer.descriptor().getHandle(), recv_resp
+			);
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->version_major = resp.drm_version_major();
-			param->version_minor = resp.drm_version_minor();
-			param->version_patchlevel = resp.drm_version_patchlevel();
+			param->version_major = resp.version_major();
+			param->version_minor = resp.version_minor();
+			param->version_patchlevel = resp.version_patchlevel();
 
 			if (param->name)
 				memcpy(
 				    param->name,
-				    resp.drm_driver_name().data(),
-				    frg::min(param->name_len, resp.drm_driver_name().size())
+				    resp.driver_name().data(),
+				    frg::min(param->name_len, resp.driver_name().size())
 				);
 			if (param->date)
 				memcpy(
 				    param->date,
-				    resp.drm_driver_date().data(),
-				    frg::min(param->date_len, resp.drm_driver_date().size())
+				    resp.driver_date().data(),
+				    frg::min(param->date_len, resp.driver_date().size())
 				);
 			if (param->desc)
 				memcpy(
 				    param->desc,
-				    resp.drm_driver_desc().data(),
-				    frg::min(param->desc_len, resp.drm_driver_desc().size())
+				    resp.driver_desc().data(),
+				    frg::min(param->desc_len, resp.driver_desc().size())
 				);
 
-			param->name_len = resp.drm_driver_name().size();
-			param->date_len = resp.drm_driver_date().size();
-			param->desc_len = resp.drm_driver_desc().size();
+			param->name_len = resp.driver_name().size();
+			param->date_len = resp.driver_date().size();
+			param->desc_len = resp.driver_desc().size();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_GET_CAP: {
 			auto param = reinterpret_cast<drm_get_cap *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_capability(param->capability);
+			managarm::fs::DrmIoctlGetCapRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_capability(param->capability);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -94,7 +119,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetCapReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() == managarm::fs::Errors::ILLEGAL_ARGUMENT) {
@@ -102,8 +127,8 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			} else {
 				__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-				param->value = resp.drm_value();
-				*result = resp.result();
+				param->value = resp.value();
+				*result = 0;
 				return 0;
 			}
 		}
@@ -112,9 +137,9 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			mlibc::infoLogger() << "\e[35mmlibc: DRM_IOCTL_SET_CLIENT_CAP(" << param->capability
 			                    << ") ignores its value\e[39m" << frg::endlog;
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_capability(param->capability);
+			managarm::fs::DrmIoctlSetClientCapRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_capability(param->capability);
+			req.set_value(param->value);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -131,7 +156,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlSetClientCapReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() == managarm::fs::Errors::ILLEGAL_ARGUMENT) {
@@ -139,8 +164,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			} else {
 				__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-				param->value = resp.drm_value();
-				*result = resp.result();
+				*result = 0;
 				return 0;
 			}
 		}
@@ -177,12 +201,12 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 		case DRM_IOCTL_MODE_GETRESOURCES: {
 			auto param = reinterpret_cast<drm_mode_card_res *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
+			managarm::fs::DrmIoctlGetResourcesRequest<SysdepsAllocator> req(getSysdepsAllocator());
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
 			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
@@ -195,102 +219,109 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlGetResourcesReply>(
+			    offer.descriptor().getHandle(), recv_resp
+			);
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 
-			for (size_t i = 0; i < resp.drm_fb_ids_size(); i++) {
+			for (size_t i = 0; i < resp.fb_ids_size(); i++) {
 				if (i >= param->count_fbs)
 					break;
 				auto dest = reinterpret_cast<uint32_t *>(param->fb_id_ptr);
-				dest[i] = resp.drm_fb_ids(i);
+				dest[i] = resp.fb_ids(i);
 			}
-			param->count_fbs = resp.drm_fb_ids_size();
+			param->count_fbs = resp.fb_ids_size();
 
-			for (size_t i = 0; i < resp.drm_crtc_ids_size(); i++) {
+			for (size_t i = 0; i < resp.crtc_ids_size(); i++) {
 				if (i >= param->count_crtcs)
 					break;
 				auto dest = reinterpret_cast<uint32_t *>(param->crtc_id_ptr);
-				dest[i] = resp.drm_crtc_ids(i);
+				dest[i] = resp.crtc_ids(i);
 			}
-			param->count_crtcs = resp.drm_crtc_ids_size();
+			param->count_crtcs = resp.crtc_ids_size();
 
-			for (size_t i = 0; i < resp.drm_connector_ids_size(); i++) {
+			for (size_t i = 0; i < resp.connector_ids_size(); i++) {
 				if (i >= param->count_connectors)
 					break;
 				auto dest = reinterpret_cast<uint32_t *>(param->connector_id_ptr);
-				dest[i] = resp.drm_connector_ids(i);
+				dest[i] = resp.connector_ids(i);
 			}
-			param->count_connectors = resp.drm_connector_ids_size();
+			param->count_connectors = resp.connector_ids_size();
 
-			for (size_t i = 0; i < resp.drm_encoder_ids_size(); i++) {
+			for (size_t i = 0; i < resp.encoder_ids_size(); i++) {
 				if (i >= param->count_encoders)
 					continue;
 				auto dest = reinterpret_cast<uint32_t *>(param->encoder_id_ptr);
-				dest[i] = resp.drm_encoder_ids(i);
+				dest[i] = resp.encoder_ids(i);
 			}
-			param->count_encoders = resp.drm_encoder_ids_size();
+			param->count_encoders = resp.encoder_ids_size();
 
-			param->min_width = resp.drm_min_width();
-			param->max_width = resp.drm_max_width();
-			param->min_height = resp.drm_min_height();
-			param->max_height = resp.drm_max_height();
+			param->min_width = resp.min_width();
+			param->max_width = resp.max_width();
+			param->min_height = resp.min_height();
+			param->max_height = resp.max_height();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETCONNECTOR: {
 			auto param = reinterpret_cast<drm_mode_get_connector *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_connector_id(param->connector_id);
-			req.set_drm_max_modes(param->count_modes);
+			managarm::fs::DrmIoctlGetConnectorRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_connector_id(param->connector_id);
+			req.set_max_modes(param->count_modes);
 
-			auto [offer, send_ioctl_req, send_req, recv_resp, recv_list] = exchangeMsgsSync(
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
 			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
-			        helix_ng::recvInline(),
-			        helix_ng::recvBuffer(
-			            reinterpret_cast<void *>(param->modes_ptr),
-			            param->count_modes * sizeof(drm_mode_modeinfo)
-			        )
+			        helix_ng::recvInline()
 			    )
 			);
 
 			HEL_CHECK(offer.error());
-			if (dismissed(send_ioctl_req, send_req, recv_resp, recv_list))
+			auto conversation = offer.descriptor();
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
 				return ENOTTY;
 			HEL_CHECK(send_ioctl_req.error());
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
-			HEL_CHECK(recv_list.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlGetConnectorReply>(
+			    conversation.getHandle(), recv_resp
+			);
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 
-			for (size_t i = 0; i < resp.drm_encoders_size(); i++) {
+			auto [recv_list] = exchangeMsgsSync(
+			    conversation.getHandle(),
+			    helix_ng::recvBuffer(
+			        reinterpret_cast<void *>(param->modes_ptr),
+			        param->count_modes * sizeof(drm_mode_modeinfo)
+			    )
+			);
+			HEL_CHECK(recv_list.error());
+
+			for (size_t i = 0; i < resp.encoders_size(); i++) {
 				if (i >= param->count_encoders)
 					continue;
 				auto dest = reinterpret_cast<uint32_t *>(param->encoders_ptr);
-				dest[i] = resp.drm_encoders(i);
+				dest[i] = resp.encoders(i);
 			}
 
-			param->encoder_id = resp.drm_encoder_id();
-			param->connector_type = resp.drm_connector_type();
-			param->connector_type_id = resp.drm_connector_type_id();
-			param->connection = resp.drm_connection();
-			param->mm_width = resp.drm_mm_width();
-			param->mm_height = resp.drm_mm_height();
-			param->subpixel = resp.drm_subpixel();
+			param->encoder_id = resp.encoder_id();
+			param->connector_type = resp.connector_type();
+			param->connector_type_id = resp.connector_type_id();
+			param->connection = resp.connection();
+			param->mm_width = resp.mm_width();
+			param->mm_height = resp.mm_height();
+			param->subpixel = resp.subpixel();
 			param->pad = 0;
-			param->count_encoders = resp.drm_encoders_size();
-			param->count_modes = resp.drm_num_modes();
+			param->count_encoders = resp.encoders_size();
+			param->count_modes = resp.num_modes();
 
 			if (param->props_ptr) {
 				auto id_ptr = reinterpret_cast<uint32_t *>(param->props_ptr);
@@ -298,29 +329,29 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 
 				for (size_t i = 0;
 				     i < frg::min(
-				         static_cast<size_t>(param->count_props), resp.drm_obj_property_ids_size()
+				         static_cast<size_t>(param->count_props), resp.obj_property_ids_size()
 				     );
 				     i++) {
-					id_ptr[i] = resp.drm_obj_property_ids(i);
-					val_ptr[i] = resp.drm_obj_property_values(i);
+					id_ptr[i] = resp.obj_property_ids(i);
+					val_ptr[i] = resp.obj_property_values(i);
 				}
 			}
 
-			param->count_props = resp.drm_obj_property_ids_size();
+			param->count_props = resp.obj_property_ids_size();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETPROPERTY: {
 			auto param = reinterpret_cast<drm_mode_get_property *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_property_id(param->prop_id);
+			managarm::fs::DrmIoctlGetPropertyRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_property_id(param->prop_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
 			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
@@ -333,8 +364,9 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlGetPropertyReply>(
+			    offer.descriptor().getHandle(), recv_resp
+			);
 
 			if (resp.error() != managarm::fs::Errors::SUCCESS) {
 				mlibc::infoLogger() << "\e[31mmlibc: DRM_IOCTL_MODE_GETPROPERTY(" << param->prop_id
@@ -343,28 +375,28 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 				return EINVAL;
 			}
 
-			memcpy(param->name, resp.drm_property_name().data(), resp.drm_property_name().size());
-			param->count_values = resp.drm_property_vals_size();
-			param->flags = resp.drm_property_flags();
+			memcpy(param->name, resp.property_name().data(), resp.property_name().size());
+			param->count_values = resp.property_vals_size();
+			param->flags = resp.property_flags();
 
 			for (size_t i = 0;
-			     i < param->count_values && i < resp.drm_property_vals_size() && param->values_ptr;
+			     i < param->count_values && i < resp.property_vals_size() && param->values_ptr;
 			     i++) {
 				auto dest = reinterpret_cast<uint64_t *>(param->values_ptr);
-				dest[i] = resp.drm_property_vals(i);
+				dest[i] = resp.property_vals(i);
 			}
 
-			__ensure(resp.drm_enum_name_size() == resp.drm_enum_value_size());
+			__ensure(resp.enum_name_size() == resp.enum_value_size());
 
-			for (size_t i = 0; i < param->count_enum_blobs && i < resp.drm_enum_name_size()
-			                   && i < resp.drm_enum_value_size();
+			for (size_t i = 0; i < param->count_enum_blobs && i < resp.enum_name_size()
+			                   && i < resp.enum_value_size();
 			     i++) {
 				auto dest = reinterpret_cast<drm_mode_property_enum *>(param->enum_blob_ptr);
-				dest[i].value = resp.drm_enum_value(i);
-				strncpy(dest[i].name, resp.drm_enum_name(i).data(), DRM_PROP_NAME_LEN);
+				dest[i].value = resp.enum_value(i);
+				strncpy(dest[i].name, resp.enum_name(i).data(), DRM_PROP_NAME_LEN);
 			}
 
-			param->count_enum_blobs = resp.drm_enum_name_size();
+			param->count_enum_blobs = resp.enum_name_size();
 
 			*result = 0;
 			return 0;
@@ -372,11 +404,10 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 		case DRM_IOCTL_MODE_SETPROPERTY: {
 			auto param = reinterpret_cast<drm_mode_connector_set_property *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_property_id(param->prop_id);
-			req.set_drm_property_value(param->value);
-			req.set_drm_obj_id(param->connector_id);
+			managarm::fs::DrmIoctlSetPropertyRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_property_id(param->prop_id);
+			req.set_property_value(param->value);
+			req.set_obj_id(param->connector_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -393,7 +424,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlSetPropertyReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() != managarm::fs::Errors::SUCCESS) {
@@ -403,16 +434,15 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 				return EINVAL;
 			}
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETPROPBLOB: {
 			auto param = reinterpret_cast<drm_mode_get_blob *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_blob_id(param->blob_id);
-			req.set_drm_blob_size(param->length);
+			managarm::fs::DrmIoctlGetPropBlobRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_blob_id(param->blob_id);
+			req.set_blob_size(param->length);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -431,13 +461,13 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetPropBlobReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			uint8_t *dest = reinterpret_cast<uint8_t *>(param->data);
 			auto [recv_data] = exchangeMsgsSync(
 			    conversation.getHandle(),
-			    helix_ng::recvBuffer(dest, std::min(param->length, resp.drm_property_blob_size()))
+			    helix_ng::recvBuffer(dest, std::min(param->length, resp.property_blob_size()))
 			);
 			HEL_CHECK(recv_data.error());
 
@@ -448,7 +478,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 				return EINVAL;
 			}
 
-			param->length = resp.drm_property_blob_size();
+			param->length = resp.property_blob_size();
 
 			*result = 0;
 			return 0;
@@ -456,10 +486,9 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 		case DRM_IOCTL_MODE_GETPLANE: {
 			auto param = reinterpret_cast<drm_mode_get_plane *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_plane_id(param->plane_id);
-			req.set_drm_format_types(param->count_format_types);
+			managarm::fs::DrmIoctlGetPlaneRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_plane_id(param->plane_id);
+			req.set_format_types(param->count_format_types);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -478,45 +507,42 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetPlaneReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 
-			param->crtc_id = resp.drm_crtc_id();
-			param->fb_id = resp.drm_fb_id();
-			param->possible_crtcs = resp.drm_possible_crtcs();
-			param->gamma_size = resp.drm_gamma_size();
+			param->crtc_id = resp.crtc_id();
+			param->fb_id = resp.fb_id();
+			param->possible_crtcs = resp.possible_crtcs();
+			param->gamma_size = resp.gamma_size();
 
 			auto dest = reinterpret_cast<uint32_t *>(param->format_type_ptr);
 			auto [recv_formats] = exchangeMsgsSync(
 			    conversation.getHandle(),
 			    helix_ng::recvBuffer(
 			        dest,
-			        std::min(resp.drm_format_types(), param->count_format_types) * sizeof(uint32_t)
+			        std::min(resp.format_types(), param->count_format_types) * sizeof(uint32_t)
 			    )
 			);
 			HEL_CHECK(recv_formats.error());
 
-			param->count_format_types = resp.drm_format_types();
+			param->count_format_types = resp.format_types();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETPLANERESOURCES: {
 			auto param = reinterpret_cast<drm_mode_get_plane_res *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			frg::string<SysdepsAllocator> ser(getSysdepsAllocator());
-			req.SerializeToString(&ser);
+			managarm::fs::DrmIoctlGetPlaneResourcesRequest<SysdepsAllocator> req(getSysdepsAllocator());
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
-			        helix_ng::sendBuffer(ser.data(), ser.size()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
 			    )
 			);
@@ -527,32 +553,32 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlGetPlaneResourcesReply>(
+			    offer.descriptor().getHandle(), recv_resp
+			);
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 
 			// FIXME: send this via a helix_ng buffer
-			for (size_t i = 0; i < resp.drm_plane_res_size(); i++) {
+			for (size_t i = 0; i < resp.plane_res_size(); i++) {
 				if (i >= param->count_planes) {
 					continue;
 				}
 				auto dest = reinterpret_cast<uint32_t *>(param->plane_id_ptr);
-				dest[i] = resp.drm_plane_res(i);
+				dest[i] = resp.plane_res(i);
 			}
 
-			param->count_planes = resp.drm_plane_res_size();
+			param->count_planes = resp.plane_res_size();
 
-			*result = resp.result();
+			*result = 0;
 
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETENCODER: {
 			auto param = reinterpret_cast<drm_mode_get_encoder *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_encoder_id(param->encoder_id);
+			managarm::fs::DrmIoctlGetEncoderRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_encoder_id(param->encoder_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -569,29 +595,27 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetEncoderReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 
-			param->encoder_type = resp.drm_encoder_type();
-			param->crtc_id = resp.drm_crtc_id();
-			param->possible_crtcs = resp.drm_possible_crtcs();
-			param->possible_clones = resp.drm_possible_clones();
+			param->encoder_type = resp.encoder_type();
+			param->crtc_id = resp.crtc_id();
+			param->possible_crtcs = resp.possible_crtcs();
+			param->possible_clones = resp.possible_clones();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_CREATE_DUMB: {
 			auto param = reinterpret_cast<drm_mode_create_dumb *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_width(param->width);
-			req.set_drm_height(param->height);
-			req.set_drm_bpp(param->bpp);
-			req.set_drm_flags(param->flags);
+			managarm::fs::DrmIoctlCreateDumbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_width(param->width);
+			req.set_height(param->height);
+			req.set_bpp(param->bpp);
+			req.set_flags(param->flags);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -608,29 +632,27 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlCreateDumbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->handle = resp.drm_handle();
-			param->pitch = resp.drm_pitch();
-			param->size = resp.drm_size();
+			param->handle = resp.handle();
+			param->pitch = resp.pitch();
+			param->size = resp.size();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_ADDFB: {
 			auto param = reinterpret_cast<drm_mode_fb_cmd *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_width(param->width);
-			req.set_drm_height(param->height);
-			req.set_drm_pitch(param->pitch);
-			req.set_drm_bpp(param->bpp);
-			req.set_drm_depth(param->depth);
-			req.set_drm_handle(param->handle);
+			managarm::fs::DrmIoctlAddFbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_width(param->width);
+			req.set_height(param->height);
+			req.set_pitch(param->pitch);
+			req.set_bpp(param->bpp);
+			req.set_depth(param->depth);
+			req.set_handle(param->handle);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -647,21 +669,20 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlAddFbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->fb_id = resp.drm_fb_id();
+			param->fb_id = resp.fb_id();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETFB2: {
 			auto param = reinterpret_cast<drm_mode_fb_cmd2 *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(DRM_IOCTL_MODE_GETFB2);
-			req.set_drm_fb_id(param->fb_id);
+			managarm::fs::DrmIoctlGetFb2Request<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_fb_id(param->fb_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -678,7 +699,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetFb2Reply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
@@ -686,27 +707,12 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			memset(param->pitches, 0, sizeof(param->pitches));
 			memset(param->offsets, 0, sizeof(param->offsets));
 
-			param->width = resp.drm_width();
-			param->height = resp.drm_height();
+			param->width = resp.width();
+			param->height = resp.height();
 			param->pixel_format = resp.pixel_format();
 			param->modifier[0] = resp.modifier();
-			memcpy(
-			    param->handles,
-			    resp.drm_handles().data(),
-			    sizeof(uint32_t) * resp.drm_handles_size()
-			);
-			memcpy(
-			    param->pitches,
-			    resp.drm_pitches().data(),
-			    sizeof(uint32_t) * resp.drm_pitches_size()
-			);
-			memcpy(
-			    param->offsets,
-			    resp.drm_offsets().data(),
-			    sizeof(uint32_t) * resp.drm_offsets_size()
-			);
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_ADDFB2: {
@@ -715,16 +721,15 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			__ensure(!param->flags || param->flags == DRM_MODE_FB_MODIFIERS);
 			__ensure(!param->offsets[0]);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(DRM_IOCTL_MODE_ADDFB2);
-
-			req.set_drm_width(param->width);
-			req.set_drm_height(param->height);
-			req.set_drm_pitch(param->pitches[0]);
-			req.set_drm_fourcc(param->pixel_format);
-			req.set_drm_handle(param->handles[0]);
+			managarm::fs::DrmIoctlAddFbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_width(param->width);
+			req.set_height(param->height);
+			req.set_pitch(param->pitches[0]);
+			req.set_fourcc(param->pixel_format);
+			req.set_handle(param->handles[0]);
+			req.set_flags(param->flags);
 			if (param->flags & DRM_MODE_FB_MODIFIERS)
-				req.set_drm_modifier(param->modifier[0]);
+				req.set_modifier(param->modifier[0]);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -741,22 +746,20 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlAddFbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->fb_id = resp.drm_fb_id();
+			param->fb_id = resp.fb_id();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_RMFB: {
 			auto param = reinterpret_cast<int *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_fb_id(*param);
+			managarm::fs::DrmIoctlRmFbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_fb_id(*param);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -773,20 +776,18 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlRmFbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_MAP_DUMB: {
 			auto param = reinterpret_cast<drm_mode_map_dumb *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_handle(param->handle);
+			managarm::fs::DrmIoctlMapDumbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_handle(param->handle);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -803,21 +804,20 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlMapDumbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->offset = resp.drm_offset();
+			param->offset = resp.offset();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_GETCRTC: {
 			auto param = reinterpret_cast<drm_mode_crtc *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_crtc_id(param->crtc_id);
+			managarm::fs::DrmIoctlGetCrtcRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_crtc_id(param->crtc_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp, recv_data] = exchangeMsgsSync(
 			    handle,
@@ -835,75 +835,73 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_ioctl_req.error());
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlGetCrtcReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			if (resp.error() != managarm::fs::Errors::SUCCESS)
 				return resp.error() | toErrno;
 			HEL_CHECK(recv_data.error());
 
-			param->fb_id = resp.drm_fb_id();
-			param->x = resp.drm_x();
-			param->y = resp.drm_y();
-			param->gamma_size = resp.drm_gamma_size();
-			param->mode_valid = resp.drm_mode_valid();
+			param->fb_id = resp.fb_id();
+			param->x = resp.x();
+			param->y = resp.y();
+			param->gamma_size = resp.gamma_size();
+			param->mode_valid = resp.mode_valid();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_SETCRTC: {
 			auto param = reinterpret_cast<drm_mode_crtc *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
+			managarm::fs::DrmIoctlSetCrtcRequest<SysdepsAllocator> req(getSysdepsAllocator());
 			for (size_t i = 0; i < param->count_connectors; i++) {
 				auto dest = reinterpret_cast<uint32_t *>(param->set_connectors_ptr);
-				req.add_drm_connector_ids(dest[i]);
+				req.add_connector_ids(dest[i]);
 			}
-			req.set_drm_x(param->x);
-			req.set_drm_y(param->y);
-			req.set_drm_crtc_id(param->crtc_id);
-			req.set_drm_fb_id(param->fb_id);
-			req.set_drm_mode_valid(param->mode_valid);
+			req.set_x(param->x);
+			req.set_y(param->y);
+			req.set_crtc_id(param->crtc_id);
+			req.set_fb_id(param->fb_id);
+			req.set_mode_valid(param->mode_valid);
 
-			auto [offer, send_ioctl_req, send_req, send_mode, recv_resp] = exchangeMsgsSync(
+			auto [offer, send_ioctl_req, send_req, send_req_tail, send_mode, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
-			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
 			        helix_ng::sendBuffer(&param->mode, sizeof(drm_mode_modeinfo)),
 			        helix_ng::recvInline()
 			    )
 			);
 
 			HEL_CHECK(offer.error());
-			if (dismissed(send_ioctl_req, send_req, send_mode, recv_resp))
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, send_mode, recv_resp))
 				return ENOTTY;
 			HEL_CHECK(send_ioctl_req.error());
 			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
 			HEL_CHECK(send_mode.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlSetCrtcReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_OBJ_GETPROPERTIES: {
 			auto param = reinterpret_cast<drm_mode_obj_get_properties *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_count_props(param->count_props);
-			req.set_drm_obj_id(param->obj_id);
-			req.set_drm_obj_type(param->obj_type);
+			managarm::fs::DrmIoctlObjGetPropertiesRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_count_props(param->count_props);
+			req.set_obj_id(param->obj_id);
+			req.set_obj_type(param->obj_type);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
+			        helix_ng::want_lane,
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
 			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
@@ -916,37 +914,36 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
-			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			auto resp = recvReplyWithTail<managarm::fs::DrmIoctlObjGetPropertiesReply>(
+			    offer.descriptor().getHandle(), recv_resp
+			);
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
 			auto props = reinterpret_cast<uint32_t *>(param->props_ptr);
 			auto prop_vals = reinterpret_cast<uint64_t *>(param->prop_values_ptr);
 
-			for (size_t i = 0; i < resp.drm_obj_property_ids_size(); i++) {
+			for (size_t i = 0; i < resp.obj_property_ids_size(); i++) {
 				if (i >= param->count_props) {
 					break;
 				}
-				props[i] = resp.drm_obj_property_ids(i);
-				prop_vals[i] = resp.drm_obj_property_values(i);
+				props[i] = resp.obj_property_ids(i);
+				prop_vals[i] = resp.obj_property_values(i);
 			}
 
-			param->count_props = resp.drm_obj_property_ids_size();
+			param->count_props = resp.obj_property_ids_size();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_PAGE_FLIP: {
 			auto param = reinterpret_cast<drm_mode_crtc_page_flip *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
+			managarm::fs::DrmIoctlPageFlipRequest<SysdepsAllocator> req(getSysdepsAllocator());
 			__ensure(!(param->flags & ~DRM_MODE_PAGE_FLIP_EVENT));
-			req.set_drm_crtc_id(param->crtc_id);
-			req.set_drm_fb_id(param->fb_id);
-			req.set_drm_cookie(param->user_data);
-			req.set_drm_flags(param->flags);
+			req.set_crtc_id(param->crtc_id);
+			req.set_fb_id(param->fb_id);
+			req.set_cookie(param->user_data);
+			req.set_flags(param->flags);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -963,74 +960,71 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlPageFlipReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_DIRTYFB: {
 			auto param = reinterpret_cast<drm_mode_fb_dirty_cmd *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_fb_id(param->fb_id);
-			req.set_drm_flags(param->flags);
-			req.set_drm_color(param->color);
+			managarm::fs::DrmIoctlDirtyFbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_fb_id(param->fb_id);
+			req.set_flags(param->flags);
+			req.set_color(param->color);
+			auto clips = reinterpret_cast<drm_clip_rect *>(param->clips_ptr);
 			for (size_t i = 0; i < param->num_clips; i++) {
-				auto dest = reinterpret_cast<drm_clip_rect *>(param->clips_ptr);
 				managarm::fs::Rect<SysdepsAllocator> clip(getSysdepsAllocator());
-				clip.set_x1(dest->x1);
-				clip.set_y1(dest->y1);
-				clip.set_x2(dest->x2);
-				clip.set_y2(dest->y2);
-				req.add_drm_clips(std::move(clip));
+				clip.set_x1(clips[i].x1);
+				clip.set_y1(clips[i].y1);
+				clip.set_x2(clips[i].x2);
+				clip.set_y2(clips[i].y2);
+				req.add_clips(std::move(clip));
 			}
 
-			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
-			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
 			    )
 			);
 			HEL_CHECK(offer.error());
-			if (dismissed(send_ioctl_req, send_req, recv_resp))
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp))
 				return ENOTTY;
 			HEL_CHECK(send_ioctl_req.error());
 			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlDirtyFbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() == managarm::fs::Errors::ILLEGAL_ARGUMENT) {
 				return EINVAL;
 			} else {
 				__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
-				*result = resp.result();
+				*result = 0;
 				return 0;
 			}
 		}
 		case DRM_IOCTL_MODE_CURSOR: {
 			auto param = reinterpret_cast<drm_mode_cursor *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_flags(param->flags);
-			req.set_drm_crtc_id(param->crtc_id);
+			managarm::fs::DrmIoctlCursorRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
+			req.set_crtc_id(param->crtc_id);
 
 			if (param->flags == DRM_MODE_CURSOR_MOVE) {
-				req.set_drm_x(param->x);
-				req.set_drm_y(param->y);
+				req.set_x(param->x);
+				req.set_y(param->y);
 			} else if (param->flags == DRM_MODE_CURSOR_BO) {
-				req.set_drm_width(param->width);
-				req.set_drm_height(param->height);
-				req.set_drm_handle(param->handle);
+				req.set_width(param->width);
+				req.set_height(param->height);
+				req.set_handle(param->handle);
 			} else {
 				mlibc::infoLogger()
 				    << "\e[35mmlibc: invalid flags in DRM_IOCTL_MODE_CURSOR\e[39m" << frg::endlog;
@@ -1052,7 +1046,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlCursorReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() == managarm::fs::Errors::NO_BACKING_DEVICE) {
@@ -1060,23 +1054,21 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			} else if (resp.error() == managarm::fs::Errors::ILLEGAL_ARGUMENT) {
 				return EINVAL;
 			} else {
-				*result = resp.result();
+				*result = 0;
 				return 0;
 			}
 		}
 		case DRM_IOCTL_MODE_CURSOR2: {
 			auto param = reinterpret_cast<drm_mode_cursor2 *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_flags(param->flags);
-			req.set_drm_crtc_id(param->crtc_id);
-			req.set_drm_x(param->x);
-			req.set_drm_y(param->y);
-			req.set_drm_width(param->width);
-			req.set_drm_height(param->height);
-			req.set_drm_handle(param->handle);
+			managarm::fs::DrmIoctlCursor2Request<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
+			req.set_crtc_id(param->crtc_id);
+			req.set_x(param->x);
+			req.set_y(param->y);
+			req.set_width(param->width);
+			req.set_height(param->height);
+			req.set_handle(param->handle);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1093,7 +1085,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlCursor2Reply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
 			if (resp.error() == managarm::fs::Errors::NO_BACKING_DEVICE) {
@@ -1101,17 +1093,15 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			} else if (resp.error() == managarm::fs::Errors::ILLEGAL_ARGUMENT) {
 				return EINVAL;
 			} else {
-				*result = resp.result();
+				*result = 0;
 				return 0;
 			}
 		}
 		case DRM_IOCTL_MODE_DESTROY_DUMB: {
 			auto param = reinterpret_cast<drm_mode_destroy_dumb *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-
-			req.set_drm_handle(param->handle);
+			managarm::fs::DrmIoctlDestroyDumbRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_handle(param->handle);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1128,18 +1118,17 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlDestroyDumbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_CREATEPROPBLOB: {
 			auto param = reinterpret_cast<drm_mode_create_blob *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_blob_size(param->length);
+			managarm::fs::DrmIoctlCreatePropBlobRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_blob_size(param->length);
 
 			auto [offer, send_ioctl_req, send_req, blob_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1158,21 +1147,20 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(blob_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlCreatePropBlobReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->blob_id = resp.drm_blob_id();
+			param->blob_id = resp.blob_id();
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_DESTROYPROPBLOB: {
 			auto param = reinterpret_cast<drm_mode_destroy_blob *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_blob_id(param->blob_id);
+			managarm::fs::DrmIoctlDestroyPropBlobRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_blob_id(param->blob_id);
 
 			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1189,20 +1177,19 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_req.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlDestroyPropBlobReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_ATOMIC: {
 			auto param = reinterpret_cast<drm_mode_atomic *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_flags(param->flags);
-			req.set_drm_cookie(param->user_data);
+			managarm::fs::DrmIoctlAtomicRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
+			req.set_cookie(param->user_data);
 
 			size_t prop_count = 0;
 			auto objs_ptr = reinterpret_cast<uint32_t *>(param->objs_ptr);
@@ -1212,37 +1199,38 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 
 			for (size_t i = 0; i < param->count_objs; i++) {
 				/* list of modeobjs and their property count */
-				req.add_drm_obj_ids(objs_ptr[i]);
-				req.add_drm_prop_counts(count_props_ptr[i]);
+				req.add_obj_ids(objs_ptr[i]);
+				req.add_prop_counts(count_props_ptr[i]);
 				prop_count += count_props_ptr[i];
 			}
 
 			for (size_t i = 0; i < prop_count; i++) {
 				/* array of property IDs */
-				req.add_drm_props(props_ptr[i]);
+				req.add_props(props_ptr[i]);
 				/* array of property values */
-				req.add_drm_prop_values(prop_values_ptr[i]);
+				req.add_prop_values(prop_values_ptr[i]);
 			}
 
-			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp] = exchangeMsgsSync(
 			    handle,
 			    helix_ng::offer(
 			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
-			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
 			        helix_ng::recvInline()
 			    )
 			);
 			HEL_CHECK(offer.error());
-			if (dismissed(send_ioctl_req, send_req, recv_resp))
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp))
 				return ENOTTY;
 			HEL_CHECK(send_ioctl_req.error());
 			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlAtomicReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 
-			*result = resp.result();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_MODE_LIST_LESSEES: {
@@ -1269,9 +1257,31 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			return 0;
 		}
 		case DRM_IOCTL_GEM_CLOSE: {
-			mlibc::infoLogger() << "\e[35mmlibc: DRM_IOCTL_GEM_CLOSE"
-			                       " is a noop\e[39m"
-			                    << frg::endlog;
+			auto param = reinterpret_cast<drm_gem_close *>(arg);
+
+			managarm::fs::DrmIoctlGemCloseRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_handle(param->handle);
+
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlGemCloseReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return EINVAL;
+
 			*result = 0;
 			return 0;
 		}
@@ -1284,10 +1294,9 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 		case DRM_IOCTL_PRIME_HANDLE_TO_FD: {
 			auto param = reinterpret_cast<drm_prime_handle *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_prime_handle(param->handle);
-			req.set_drm_flags(param->flags);
+			managarm::fs::DrmIoctlPrimeHandleToFdRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_prime_handle(param->handle);
+			req.set_flags(param->flags);
 
 			auto [offer, send_ioctl_req, send_req, send_creds, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1306,20 +1315,19 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_creds.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlPrimeHandleToFdReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 
-			param->fd = resp.drm_prime_fd();
-			*result = resp.result();
+			param->fd = resp.prime_fd();
+			*result = 0;
 			return 0;
 		}
 		case DRM_IOCTL_PRIME_FD_TO_HANDLE: {
 			auto param = reinterpret_cast<drm_prime_handle *>(arg);
 
-			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
-			req.set_command(request);
-			req.set_drm_flags(param->flags);
+			managarm::fs::DrmIoctlPrimeFdToHandleRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
 
 			auto [offer, send_ioctl_req, send_req, send_creds, recv_resp] = exchangeMsgsSync(
 			    handle,
@@ -1338,7 +1346,7 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 			HEL_CHECK(send_creds.error());
 			HEL_CHECK(recv_resp.error());
 
-			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			managarm::fs::DrmIoctlPrimeFdToHandleReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 			if (resp.error() == managarm::fs::Errors::FILE_NOT_FOUND) {
 				return EBADF;
@@ -1346,8 +1354,8 @@ int ioctl_drm(int fd, unsigned long request, void *arg, int *result, HelHandle h
 				__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
 			}
 
-			param->handle = resp.drm_prime_handle();
-			*result = resp.result();
+			param->handle = resp.prime_handle();
+			*result = 0;
 			return 0;
 		}
 	}
