@@ -161,6 +161,16 @@ struct io_uring_instance {
 			return std::unexpected{res ? EAGAIN : res.error()};
 		}
 	}
+
+	// Whether the kernel holds back CQEs that did not fit into the CQ ring.
+	bool cq_overflown() {
+		return __atomic_load_n(sq.flags, __ATOMIC_ACQUIRE) & IORING_SQ_CQ_OVERFLOW;
+	}
+
+	// Ask the kernel to move CQEs that were held back into the (now drained) CQ ring.
+	void flush_overflow() {
+		enter(0, 0, IORING_ENTER_GETEVENTS, nullptr);
+	}
 };
 
 constexpr size_t io_uring_entries = 64;
@@ -499,6 +509,13 @@ void AioWorkerContext::submitReady() {
 		}
 
 		auto res = ring.submit(req->sqe);
+		for (int attempt = 0; attempt < 3 && !res; attempt++) {
+			if (res.error() != EBUSY && res.error() != EAGAIN)
+				break;
+			// Free up resources by reaping completions before retrying.
+			drainIoUring();
+			res = ring.submit(req->sqe);
+		}
 
 		// Complete the request as if the io_uring had failed it.
 		if (!res) {
@@ -512,10 +529,15 @@ void AioWorkerContext::submitReady() {
 void AioWorkerContext::drainIoUring() {
 	while (true) {
 		unsigned head = *ring.cq.head;
-		unsigned tail = *ring.cq.tail;
+		unsigned tail = __atomic_load_n(ring.cq.tail, __ATOMIC_ACQUIRE);
 
-		if (head == tail)
-			return;
+		if (head == tail) {
+			// CQEs that did not fit into the CQ ring are held back until we ask for them.
+			if (!ring.cq_overflown())
+				return;
+			ring.flush_overflow();
+			continue;
+		}
 
 		while (head != tail) {
 			auto cqe = &ring.cq.cqes[head & *ring.cq.ring_mask];

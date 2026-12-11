@@ -341,6 +341,39 @@ static void test_suspend_completed() {
 	unlink(TEST_FILE);
 }
 
+static void test_many_completions() {
+	enum { count = 1000 };
+	static struct aiocb cbs[count];
+	static char bufs[count];
+
+	int fd = create_test_file();
+
+	for (int i = 0; i < count; i++) {
+		memset(&cbs[i], 0, sizeof(cbs[i]));
+		cbs[i].aio_fildes = fd;
+		cbs[i].aio_buf = &bufs[i];
+		cbs[i].aio_nbytes = 1;
+		cbs[i].aio_offset = i % TEST_STR_LEN;
+		int res = aio_read(&cbs[i]);
+		assert(res == 0);
+	}
+
+	for (int i = 0; i < count; i++) {
+		const struct aiocb *list[1] = {&cbs[i]};
+		struct timespec timeout = {5, 0};
+		while (aio_error(&cbs[i]) == EINPROGRESS) {
+			int res = aio_suspend(list, 1, &timeout);
+			assert(res == 0);
+		}
+		ssize_t ret = aio_return(&cbs[i]);
+		assert(ret == 1);
+		assert(bufs[i] == TEST_STR[i % TEST_STR_LEN]);
+	}
+
+	close(fd);
+	unlink(TEST_FILE);
+}
+
 static void test_large_nbytes() {
 #if UINTPTR_MAX > 0xFFFFFFFF
 	size_t len = (size_t)1 << 32;
@@ -453,6 +486,7 @@ int main() {
 	test_cancel_nothing_outstanding();
 	test_invalid_offset();
 	test_suspend_completed();
+	test_many_completions();
 	test_large_nbytes();
 	test_lio_wait_ignores_sigevent();
 	test_lio_only_invalid();
