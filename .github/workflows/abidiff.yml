@@ -34,7 +34,7 @@ jobs:
 
       - name: Checkout base branch
         if: ${{ github.base_ref }}
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           path: mlibc-base
           ref: ${{ github.base_ref }}
@@ -43,7 +43,7 @@ jobs:
 
       - name: Checkout managarm/mlibc#master
         if: ${{ github.base_ref == '' }}
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           path: mlibc-base
           repository: managarm/mlibc
@@ -52,7 +52,7 @@ jobs:
           fetch-depth: 4
 
       - name: Checkout branch
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           path: mlibc-branch
           submodules: true
@@ -68,7 +68,7 @@ jobs:
           fi
 
       - name: Download linux headers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: linux-headers-x86_64
 

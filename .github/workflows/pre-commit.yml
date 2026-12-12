@@ -6,10 +6,10 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     # Check .clang-format is up to date
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: 'managarm/common-config'
         path: common-config
@@ -17,5 +17,5 @@ jobs:
       name: 'Check .clang-format is up to date'
 
     # Check formatting
-    - uses: actions/setup-python@v3
+    - uses: actions/setup-python@v7
     - uses: pre-commit/action@v3.0.1

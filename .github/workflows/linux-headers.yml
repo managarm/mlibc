@@ -21,7 +21,7 @@ jobs:
           apt-get install -y build-essential git rsync wget xz-utils \
                              python3-pip python3-yaml
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: src/mlibc/
       - name: Compute cache key
@@ -39,7 +39,7 @@ jobs:
           echo "key=linux-headers-${{matrix.arch}}-$hash" >> "$GITHUB_OUTPUT"
       - name: Restore cached headers
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: linux-headers.tar
           key: ${{steps.key.outputs.key}}
@@ -61,7 +61,7 @@ jobs:
           tar -C build/packages -cf linux-headers.tar linux-headers
       - name: Upload headers
         if: ${{github.event_name != 'push'}}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-headers-${{matrix.arch}}
           path: linux-headers.tar
