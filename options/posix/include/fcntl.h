@@ -34,8 +34,11 @@ int open(const char *__path, int __flags, ...);
 int open64(const char *__path, int __flags, ...);
 #endif /* __MLIBC_LINUX_OPTION && defined(_LARGEFILE64_SOURCE) */
 int openat(int __dirfd, const char *__path, int __flags, ...);
+
+#ifdef __MLIBC_XOPEN2K
 int posix_fadvise(int __fd, off_t __offset, off_t __size, int __advice);
 int posix_fallocate(int __fd, off_t __offset, off_t __size);
+#endif /* __MLIBC_XOPEN2K */
 
 #endif /* !__MLIBC_ABI_ONLY */
 
