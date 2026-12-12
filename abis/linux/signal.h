@@ -165,7 +165,7 @@ typedef void (*__sighandler) (int);
 
 #if __MLIBC_XOPEN
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__m68k__)
+#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__m68k__) || defined(__sh__)
 #define MINSIGSTKSZ 2048
 #define SIGSTKSZ 8192
 #elif defined(__aarch64__)
@@ -733,6 +733,50 @@ typedef struct __ucontext {
 	sigset_t uc_sigmask;
 	long __uc_pad;
 	__extension__ mcontext_t uc_mcontext;
+} ucontext_t;
+
+#elif defined(__sh__)
+/* Taken from musl. */
+
+#if defined(_DEFAULT_SOURCE)
+typedef int greg_t, gregset_t[16];
+typedef int freg_t, fpregset_t[16];
+typedef struct {
+	unsigned long oldmask;
+	unsigned long gregs[16];
+	unsigned long pc, pr, sr;
+	unsigned long gbr, mach, macl;
+	unsigned long fpregs[16];
+	unsigned long xfpregs[16];
+	unsigned int fpscr, fpul, ownedfp;
+} mcontext_t;
+struct sigcontext {
+	unsigned long oldmask;
+	unsigned long sc_regs[16];
+	unsigned long sc_pc, sc_pr, sc_sr;
+	unsigned long sc_gbr, sc_mach, sc_macl;
+	unsigned long sc_fpregs[16];
+	unsigned long sc_xfpregs[16];
+	unsigned int sc_fpscr, sc_fpul, sc_ownedfp;
+};
+#else
+typedef struct {
+	unsigned long __regs[58];
+} mcontext_t;
+#endif
+
+struct sigaltstack {
+	void *ss_sp;
+	int ss_flags;
+	size_t ss_size;
+};
+
+typedef struct __ucontext {
+	unsigned long uc_flags;
+	struct __ucontext *uc_link;
+	stack_t uc_stack;
+	mcontext_t uc_mcontext;
+	sigset_t uc_sigmask;
 } ucontext_t;
 
 #else

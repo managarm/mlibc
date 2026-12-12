@@ -127,6 +127,10 @@ elf_addr handleIfunc(elf_addr addr) {
 		return reinterpret_cast<ifunc_handler>(addr)(&ifunc_arg);
 	#elif defined(__i386__) || defined(__x86_64__) || defined(__m68k__)
 		return reinterpret_cast<ifunc_handler>(addr)();
+	#elif defined(__sh__)
+		(void)addr;
+		mlibc::panicLogger() << "rtld: IFUNC is unsupported on SuperH" << frg::endlog;
+		return 0;
 	#else
 	#	error Unknown architecture
 	#endif
@@ -1310,9 +1314,11 @@ void processLateRelocation(Relocation rel) {
 		memcpy(rel.destination(), (void *)p->virtualAddress(), p->symbol()->st_size);
 		break;
 
+	#ifdef R_IRELATIVE
 	case R_IRELATIVE:
 		rel.relocate(handleIfunc(rel.object()->baseAddress + rel.addend_rel()));
 		break;
+	#endif
 
 	default:
 		break;
@@ -1926,6 +1932,7 @@ void Loader::linkObjects(SharedObject *root) {
 
 #if MLIBC_STATIC_BUILD
 	if (root->isMainObject) {
+		#ifdef R_IRELATIVE
 		if (__rela_iplt_start && __rela_iplt_end) {
 			for (const elf_rela *r = __rela_iplt_start; r < __rela_iplt_end; r++) {
 				Relocation rel{root, const_cast<elf_rela *>(r)};
@@ -1941,6 +1948,7 @@ void Loader::linkObjects(SharedObject *root) {
 				rel.relocate(handleIfunc(rel.object()->baseAddress + rel.addend_rel()));
 			}
 		}
+		#endif
 	}
 #endif
 
@@ -2224,7 +2232,11 @@ struct TlsdescData {
 
 void Loader::_processRelocations(Relocation &rel) {
 	// copy and irelative relocations have to be performed after all other relocations
-	if(rel.type() == R_COPY || rel.type() == R_IRELATIVE)
+	if(rel.type() == R_COPY
+	#if defined(R_IRELATIVE)
+		|| rel.type() == R_IRELATIVE
+	#endif
+	)
 		return;
 
 	// resolve the symbol if there is a symbol
