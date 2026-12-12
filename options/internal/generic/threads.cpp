@@ -13,6 +13,7 @@
 #include <stdlib.h>
 
 extern "C" Tcb *__rtld_allocateTcb();
+extern "C" void __rtld_freeTcb(Tcb *tcb);
 
 namespace {
 
@@ -29,6 +30,37 @@ constinit frg::array<
 > key_globals_{};
 
 FutexLock key_mutex_;
+
+// Exited threads that nobody joins. They are freed once the kernel cleared their TIDs.
+constinit Tcb *zombie_list_ = nullptr;
+
+// The thread must not run anymore.
+void free_thread(Tcb *tcb) {
+	if (tcb->ownsStack)
+		__ensure(!mlibc::sysdep<VmUnmap>(tcb->stackAddr, tcb->stackSize + tcb->guardSize));
+	__rtld_freeTcb(tcb);
+}
+
+void add_zombie(Tcb *tcb) {
+	auto head = __atomic_load_n(&zombie_list_, __ATOMIC_RELAXED);
+	do {
+		tcb->nextZombie = head;
+	} while (!__atomic_compare_exchange_n(&zombie_list_, &head, tcb, true,
+			__ATOMIC_RELEASE, __ATOMIC_RELAXED));
+}
+
+void reap_zombies() {
+	// Take the entire list such that no other thread frees the same TCBs.
+	auto tcb = __atomic_exchange_n(&zombie_list_, nullptr, __ATOMIC_ACQUIRE);
+	while (tcb) {
+		auto next = tcb->nextZombie;
+		if (__atomic_load_n(&tcb->tid, __ATOMIC_ACQUIRE))
+			add_zombie(tcb);
+		else
+			free_thread(tcb);
+		tcb = next;
+	}
+}
 
 } // namespace
 
@@ -96,6 +128,9 @@ int thread_once(__mlibc_once *once, void (*func) (void)) {
 }
 
 int thread_create(struct __mlibc_thread_data **__restrict thread, const struct __mlibc_threadattr *__restrict attrp, void *entry, void *__restrict user_arg, bool returns_int) {
+	if constexpr (SysdepTraits::cloneClearsTid)
+		reap_zombies();
+
 	auto new_tcb = __rtld_allocateTcb();
 	pid_t tid;
 	struct __mlibc_threadattr attr = {};
@@ -126,14 +161,24 @@ int thread_create(struct __mlibc_thread_data **__restrict thread, const struct _
 	}
 	new_tcb->stackSize = attr.__stacksize;
 	new_tcb->guardSize = attr.__guardsize;
+	new_tcb->ownsStack = !attr.__stackaddr;
 	new_tcb->returnValueType = (returns_int) ? TcbThreadReturnValue::Integer : TcbThreadReturnValue::Pointer;
-	new_tcb->isJoinable = (attr.__detachstate == __MLIBC_THREAD_CREATE_JOINABLE);
+	new_tcb->joinState = (attr.__detachstate == __MLIBC_THREAD_CREATE_JOINABLE)
+			? tcbJoinable : tcbDetached;
 	__atomic_store_n(&new_tcb->cancelBits, 0, __ATOMIC_RELAXED);
-	sysdep_or_panic<Clone>(mlibc::tcb_to_tp(new_tcb), &tid, stack);
+	// The new thread can run before sys_clone() returns and may already read its own handle.
 	*thread = reinterpret_cast<struct __mlibc_thread_data *>(new_tcb);
 
-	__atomic_store_n(&new_tcb->tid, tid, __ATOMIC_RELAXED);
-	mlibc::sysdep<FutexWake>(&new_tcb->tid, true);
+	if constexpr (SysdepTraits::cloneClearsTid) {
+		// A detached thread can exit and get freed at any time, do not touch the TCB after this.
+		new_tcb->tidClearedOnExit = 1;
+		sysdep_or_panic<Clone>(mlibc::tcb_to_tp(new_tcb), &new_tcb->tid, stack);
+	} else {
+		sysdep_or_panic<Clone>(mlibc::tcb_to_tp(new_tcb), &tid, stack);
+
+		__atomic_store_n(&new_tcb->tid, tid, __ATOMIC_RELAXED);
+		mlibc::sysdep<FutexWake>(&new_tcb->tid, true);
+	}
 
 	return 0;
 }
@@ -141,13 +186,10 @@ int thread_create(struct __mlibc_thread_data **__restrict thread, const struct _
 int thread_join(struct __mlibc_thread_data *thread, void *ret) {
 	auto tcb = reinterpret_cast<Tcb *>(thread);
 
-	if(!tcb->isJoinable) {
+	if (__atomic_load_n(&tcb->joinState, __ATOMIC_ACQUIRE) == tcbDetached) {
 		mlibc::infoLogger() << "mlibc: pthread_join() called on a detached thread" << frg::endlog;
 		return EINVAL;
 	}
-
-	if (!__atomic_load_n(&tcb->isJoinable, __ATOMIC_ACQUIRE))
-		return EINVAL;
 
 	mlibc::thread_testcancel();
 
@@ -156,25 +198,44 @@ int thread_join(struct __mlibc_thread_data *thread, void *ret) {
 			mlibc::thread_testcancel();
 	}
 
+	// The thread still runs on its TCB and stack until the kernel clears the TID.
+	if (tcb->tidClearedOnExit) {
+		while (int tid = __atomic_load_n(&tcb->tid, __ATOMIC_ACQUIRE)) {
+			if (int e = sysdep<FutexWait>(&tcb->tid, tid, nullptr); e == EINTR)
+				mlibc::thread_testcancel();
+		}
+	}
+
 	if(ret && tcb->returnValueType == TcbThreadReturnValue::Pointer)
 		*reinterpret_cast<void **>(ret) = tcb->returnValue.voidPtr;
 	else if(ret && tcb->returnValueType == TcbThreadReturnValue::Integer)
 		*reinterpret_cast<int *>(ret) = tcb->returnValue.integer;
 
-	// FIXME: destroy tcb here, currently we leak it
+	// Without a TID that the kernel clears, we cannot tell when the TCB is unused; leak it.
+	if (tcb->tidClearedOnExit)
+		free_thread(tcb);
 
 	return 0;
 }
 
 int thread_detach(struct __mlibc_thread_data *thread) {
 	auto tcb = reinterpret_cast<Tcb *>(thread);
-	if (!__atomic_load_n(&tcb->isJoinable, __ATOMIC_RELAXED))
+
+	int expected = tcbJoinable;
+	if (__atomic_compare_exchange_n(&tcb->joinState, &expected, tcbDetached, false,
+			__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+		return 0;
+	if (expected != tcbExited)
+		return EINVAL;
+	if (!__atomic_compare_exchange_n(&tcb->joinState, &expected, tcbDetached, false,
+			__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 		return EINVAL;
 
-	int expected = 1;
-	if(!__atomic_compare_exchange_n(&tcb->isJoinable, &expected, 0, false, __ATOMIC_RELEASE,
-				__ATOMIC_RELAXED))
-		return EINVAL;
+	// The thread already decided that somebody else frees it.
+	if (tcb->tidClearedOnExit) {
+		add_zombie(tcb);
+		reap_zombies();
+	}
 
 	return 0;
 }
@@ -195,6 +256,8 @@ __attribute__ ((__noreturn__)) void thread_exit(thread_exit_return ret_val) {
 		mlibc::do_exit();
 
 	__atomic_fetch_or(&self->cancelBits, tcbExitingBit, __ATOMIC_RELAXED);
+	// Cancellation points below (e.g., waiting for a lock) must not abort the exit half-way.
+	__atomic_fetch_and(&self->cancelBits, ~(tcbCancelEnableBit | tcbCancelAsyncBit), __ATOMIC_RELAXED);
 
 	run_thread_local_destructors();
 
@@ -221,10 +284,19 @@ __attribute__ ((__noreturn__)) void thread_exit(thread_exit_return ret_val) {
 
 	self->returnValue = ret_val;
 
+	int expected = tcbJoinable;
+	if (!__atomic_compare_exchange_n(&self->joinState, &expected, tcbExited, false,
+			__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) && self->tidClearedOnExit) {
+		// Nobody joins this thread, so let threads that are created or exit later free it.
+		reap_zombies();
+		add_zombie(self);
+	}
+
+	// No destructor can run anymore, so this thread does not allocate from here on.
+	park_thread_memory_pool();
+
 	__atomic_store_n(&self->didExit, 1, __ATOMIC_RELEASE);
 	sysdep<FutexWake>(&self->didExit, true);
-
-	// TODO: clean up thread resources when we are detached.
 
 	// TODO: do exit(0) when we're the only thread instead
 	mlibc::do_exit();

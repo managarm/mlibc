@@ -363,17 +363,24 @@ int pthread_getattr_np(pthread_t thread, pthread_attr_t *attr) {
 	}
 
 	a->__guardsize = tcb->guardSize;
-	a->__detachstate = tcb->isJoinable ? PTHREAD_CREATE_JOINABLE : PTHREAD_CREATE_DETACHED;
+	a->__detachstate = tcb->joinState != tcbDetached ? PTHREAD_CREATE_JOINABLE : PTHREAD_CREATE_DETACHED;
 	mlibc::infoLogger() << "pthread_getattr_np(): Implementation is incomplete!" << frg::endlog;
 	return 0;
 }
 
 int pthread_getaffinity_np(pthread_t thread, size_t cpusetsize, cpu_set_t *mask) {
-	return mlibc::sysdep_or_enosys<GetThreadaffinity>(reinterpret_cast<Tcb*>(thread)->tid, cpusetsize, mask);
+	// A TID of zero would refer to the calling thread; the thread already exited in this case.
+	auto tid = __atomic_load_n(&reinterpret_cast<Tcb *>(thread)->tid, __ATOMIC_RELAXED);
+	if (!tid)
+		return ESRCH;
+	return mlibc::sysdep_or_enosys<GetThreadaffinity>(tid, cpusetsize, mask);
 }
 
 int pthread_setaffinity_np(pthread_t thread, size_t cpusetsize, const cpu_set_t *mask) {
-	return mlibc::sysdep_or_enosys<SetThreadaffinity>(reinterpret_cast<Tcb*>(thread)->tid, cpusetsize, mask);
+	auto tid = __atomic_load_n(&reinterpret_cast<Tcb *>(thread)->tid, __ATOMIC_RELAXED);
+	if (!tid)
+		return ESRCH;
+	return mlibc::sysdep_or_enosys<SetThreadaffinity>(tid, cpusetsize, mask);
 }
 #endif // __MLIBC_LINUX_OPTION
 
@@ -395,7 +402,7 @@ int pthread_attr_get_np(pthread_t thread, pthread_attr_t *attr) {
 	}
 
 	a->__guardsize = tcb->guardSize;
-	a->__detachstate = tcb->isJoinable ? PTHREAD_CREATE_JOINABLE : PTHREAD_CREATE_DETACHED;
+	a->__detachstate = tcb->joinState != tcbDetached ? PTHREAD_CREATE_JOINABLE : PTHREAD_CREATE_DETACHED;
 	return 0;
 }
 #endif // !__MLIBC_LINUX_OPTION || __MLIBC_ABI < 8
@@ -708,7 +715,12 @@ int pthread_cancel(pthread_t thread) {
 
 				pid_t pid = getpid();
 
-				int res = mlibc::sysdep_or_panic<Tgkill>(pid, tcb->tid, SIGCANCEL);
+				// The thread already exited if the kernel cleared its TID.
+				pid_t tid = __atomic_load_n(&tcb->tid, __ATOMIC_RELAXED);
+				if (!tid)
+					return 0;
+
+				int res = mlibc::sysdep_or_panic<Tgkill>(pid, tid, SIGCANCEL);
 
 				current_value = __atomic_load_n(&tcb->cancelBits, __ATOMIC_RELAXED);
 

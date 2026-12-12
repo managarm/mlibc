@@ -234,6 +234,13 @@ extern "C" [[ gnu::visibility("default") ]] void *__rtld_allocateTcb() {
 	return tcb;
 }
 
+// The thread that owned the TCB must not run anymore.
+extern "C" [[ gnu::visibility("default") ]] void __rtld_freeTcb(Tcb *tcb) {
+	frg::unique_lock lock{loaderLock};
+	dlErrors->remove(tcb);
+	freeTcb(tcb);
+}
+
 extern "C" {
 	[[ gnu::visibility("hidden") ]] void dl_debug_state() {
 		// This function is used to signal changes in the debugging link map,
