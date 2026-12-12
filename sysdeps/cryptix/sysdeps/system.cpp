@@ -3,7 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <mlibc/all-sysdeps.hpp>
-#include <mlibc/arch-defs.hpp>
+#include <mlibc/page_size.hpp>
 #include <sys/sysinfo.h>
 #include <unistd.h>
 
