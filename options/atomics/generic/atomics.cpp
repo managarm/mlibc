@@ -3,16 +3,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-namespace {
-
 constexpr size_t num_locks = 32;
 
-constinit FutexLock atomic_locks[num_locks];
+namespace mlibc::atomics {
+
+#if MLIBC_BUILDING_RTLD
+[[gnu::visibility("protected")]]
+constinit FutexLock __atomic_locks[num_locks];
+#elif MLIBC_RTLD_DSO_ATOMICS && !MLIBC_STATIC_BUILD
+extern FutexLock __atomic_locks[num_locks];
+#else
+static constinit FutexLock __atomic_locks[num_locks];
+#endif
+
+}
+
+namespace {
 
 inline FutexLock &get_lock(const volatile void *ptr) {
 	// Mix the address: its low bits are zero for aligned objects and would collide.
 	auto hash = frg::mix_bits(reinterpret_cast<uintptr_t>(ptr));
-	return atomic_locks[hash & (num_locks - 1)];
+	return mlibc::atomics::__atomic_locks[hash & (num_locks - 1)];
 }
 
 // m68k aligns uint64_t to two bytes, hence we can dereference *ptr instead of memcpy()ing it.
