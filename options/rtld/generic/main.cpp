@@ -132,35 +132,25 @@ inline elf_dyn *getPcDynamic() {
 // - There are no references to external symbols.
 // Note that this code is fragile in the sense that it must not contain relocations itself.
 // TODO: Use tooling to verify this at compile time.
-extern "C"
-#if defined(__m68k__) \
-	&& (defined(__GNUC__) && !defined(__clang__))
-// GCC creates a jump table here, which it gets with GOT on m68k...
-[[gnu::optimize("no-jump-tables")]]
-#endif
-void relocateSelf() {
+extern "C" void relocateSelf() {
 	auto dynamic = getPcDynamic();
-	
-	size_t rela_offset = 0;
-	size_t rela_size = 0;
-	size_t rel_offset = 0;
-	size_t rel_size = 0;
-	size_t relr_offset = 0;
-	size_t relr_size = 0;
+
+	constexpr size_t DYN_CNT = 40;
+	size_t dyn[DYN_CNT];
+	// Avoid memset
+	for (size_t i = 0; i < DYN_CNT; i++)
+		dyn[i] = 0;
+
 	for(size_t i = 0; dynamic[i].d_tag != DT_NULL; i++) {
-		auto ent = &dynamic[i];
-		switch(ent->d_tag) {
-		case DT_REL: rel_offset = ent->d_un.d_ptr; break;
-		case DT_RELSZ: rel_size = ent->d_un.d_val; break;
-		case DT_RELA: rela_offset = ent->d_un.d_ptr; break;
-		case DT_RELASZ: rela_size = ent->d_un.d_val; break;
-		case DT_RELR: relr_offset = ent->d_un.d_ptr; break;
-		case DT_RELRSZ: relr_size = ent->d_un.d_val; break;
-		}
+		auto tag = static_cast<size_t>(dynamic[i].d_tag);
+		if (tag < DYN_CNT)
+			dyn[tag] = dynamic[i].d_un.d_val;
 	}
 
 	auto ldso_base = getLdsoBase();
 
+	const size_t rela_offset = dyn[DT_RELA];
+	const size_t rela_size = dyn[DT_RELASZ];
 	for(size_t disp = 0; disp < rela_size; disp += sizeof(elf_rela)) {
 		auto reloc = reinterpret_cast<elf_rela *>(ldso_base + rela_offset + disp);
 
@@ -180,6 +170,8 @@ void relocateSelf() {
 		}
 	}
 
+	const size_t rel_offset = dyn[DT_REL];
+	const size_t rel_size = dyn[DT_RELSZ];
 	for(size_t disp = 0; disp < rel_size; disp += sizeof(elf_rel)) {
 		auto reloc = reinterpret_cast<elf_rel *>(ldso_base + rel_offset + disp);
 
@@ -197,6 +189,8 @@ void relocateSelf() {
 		}
 	}
 
+	const size_t relr_offset = dyn[DT_RELR];
+	const size_t relr_size = dyn[DT_RELRSZ];
 	elf_addr *addr = nullptr;
 	for(size_t disp = 0; disp < relr_size; disp += sizeof(elf_relr)) {
 		auto entry = *(elf_relr *)(ldso_base + relr_offset + disp);
