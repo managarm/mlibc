@@ -20,7 +20,7 @@ jobs:
           apt-get update
           apt-get install -y git python3-pip python3-yaml
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: src/mlibc/
       - name: Compute cache key
@@ -41,7 +41,7 @@ jobs:
           echo "key=locale-data-${{matrix.arch}}-$hash" >> "$GITHUB_OUTPUT"
       - name: Restore cached locale data
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: locale-data.tar
           key: ${{steps.key.outputs.key}}
@@ -63,7 +63,7 @@ jobs:
           tar -C build/packages -cf locale-data.tar locale-data host-locale-data
       - name: Upload locale data
         if: ${{github.event_name != 'push'}}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: locale-data-${{matrix.arch}}
           path: locale-data.tar

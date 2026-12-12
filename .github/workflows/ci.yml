@@ -79,7 +79,7 @@ jobs:
                 mkdir src/mlibc/
                 mkdir build/
           - name: Checkout
-            uses: actions/checkout@v2
+            uses: actions/checkout@v7
             with:
               path: src/mlibc/
           - name: Prepare src/
@@ -98,7 +98,7 @@ jobs:
               xbstrap init ../src
             working-directory: build/
           - name: Download linux headers
-            uses: actions/download-artifact@v4
+            uses: actions/download-artifact@v8
             with:
               name: linux-headers-${{matrix.arch}}
               path: build/
@@ -110,7 +110,7 @@ jobs:
             working-directory: build/
           - name: Download locale data
             if: ${{matrix.builds != 'mlibc-headers-only'}}
-            uses: actions/download-artifact@v4
+            uses: actions/download-artifact@v8
             with:
               name: locale-data-${{matrix.arch}}
               path: build/
@@ -178,23 +178,23 @@ jobs:
                 fi
           - if: ${{ matrix.sysdeps == 'managarm' }}
             name: Checkout bootstrap-managarm
-            uses: actions/checkout@v2
+            uses: actions/checkout@v7
             with:
               repository: 'managarm/bootstrap-managarm'
               path: src/
           - name: Checkout
-            uses: actions/checkout@v2
+            uses: actions/checkout@v7
             with:
               path: src/mlibc/
           - if: ${{ matrix.sysdeps == 'managarm' }}
             name: Clone managarm/managarm
-            uses: actions/checkout@v4
+            uses: actions/checkout@v7
             with:
               repository: 'managarm/managarm'
               path: 'src/mlibc/subprojects/managarm'
           - if: ${{ matrix.sysdeps == 'managarm' }}
             name: Clone managarm/bragi
-            uses: actions/checkout@v4
+            uses: actions/checkout@v7
             with:
               repository: 'managarm/bragi'
               path: 'src/mlibc/subprojects/bragi'
@@ -204,13 +204,13 @@ jobs:
                 pip install --break-system-packages -U bragi
           - if: ${{ matrix.sysdeps == 'zinnia' }}
             name: Clone zinnia-os/zinnia
-            uses: actions/checkout@v4
+            uses: actions/checkout@v7
             with:
               repository: 'zinnia-os/zinnia'
               path: 'src/zinnia'
               sparse-checkout: include
           - name: Download linux headers
-            uses: actions/download-artifact@v4
+            uses: actions/download-artifact@v8
             with:
               name: linux-headers-x86_64
               path: build/
