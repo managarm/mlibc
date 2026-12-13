@@ -334,6 +334,7 @@ using Sysdeps = SysdepOf<LinuxSysdepTags, Tag>;
 
 struct SysdepTraits {
 	static constexpr bool usesRtNetlink = true;
+	static constexpr bool cloneClearsTid = true;
 };
 
 } // namespace mlibc

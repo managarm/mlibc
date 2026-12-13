@@ -4,6 +4,7 @@
 
 #include <bits/ensure.h>
 #include <mlibc/all-sysdeps.hpp>
+#include <mlibc/allocator.hpp>
 #include <mlibc/atfork.hpp>
 #include <mlibc/debug.hpp>
 #include <mlibc/dlapi.hpp>
@@ -32,6 +33,7 @@ pid_t pdfork(int *fdp, int flags) {
 		// update the cached TID in the TCB
 		__atomic_store_n(&self->tid, mlibc::refetch_tid(), __ATOMIC_RELAXED);
 		__dlapi_postfork_rebind(parent_tid);
+		mlibc::reset_memory_pools_after_fork();
 	}
 
 	__dlapi_postfork_finish();

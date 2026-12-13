@@ -224,6 +224,7 @@ using Sysdeps = SysdepOf<ManagarmSysdepTags, Tag>;
 
 struct SysdepTraits {
 	static constexpr bool usesRtNetlink = true;
+	static constexpr bool cloneClearsTid = false;
 };
 
 } // namespace mlibc

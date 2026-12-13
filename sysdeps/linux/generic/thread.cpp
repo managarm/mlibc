@@ -8,12 +8,8 @@
 #include <errno.h>
 
 extern "C" void __mlibc_enter_thread(void *entry, void *user_arg) {
-	// The linux kernel already sets the TCB in sys_clone().
+	// The linux kernel already sets the TCB and stores our TID in it in sys_clone().
 	auto tcb = mlibc::get_current_tcb();
-
-	// Wait until our parent sets up the TID.
-	while(!__atomic_load_n(&tcb->tid, __ATOMIC_RELAXED))
-		mlibc::sysdep<FutexWait>(&tcb->tid, 0, nullptr);
 
 	// Enable cancellation once the TCB is up.
 	__atomic_fetch_or(&tcb->cancelBits, tcbCancelEnableBit, __ATOMIC_RELAXED);

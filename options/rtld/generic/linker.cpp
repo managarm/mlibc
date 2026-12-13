@@ -1502,7 +1502,10 @@ Tcb *allocateTcb() {
 	tcb_ptr->stackCanary = __stack_chk_guard;
 	tcb_ptr->cancelBits = tcbCancelEnableBit;
 	tcb_ptr->didExit = 0;
-	tcb_ptr->isJoinable = 1;
+	tcb_ptr->joinState = tcbJoinable;
+	tcb_ptr->nextZombie = nullptr;
+	tcb_ptr->tidClearedOnExit = 0;
+	tcb_ptr->ownsStack = 0;
 	memset(&tcb_ptr->returnValue, 0, sizeof(tcb_ptr->returnValue));
 	tcb_ptr->cxaThreadExitHandlers = nullptr;
 	tcb_ptr->localKeys = frg::construct<frg::array<Tcb::LocalKey, PTHREAD_KEYS_MAX>>(getLdsoAllocator());
@@ -1526,9 +1529,34 @@ Tcb *allocateTcb() {
 		}
 	}
 
-	runtimeTlsMap->tcbs.push_back(tcb_ptr);
+	runtimeTlsMap->tcbs.push_back({tcb_ptr, reinterpret_cast<void *>(allocation)});
 
 	return tcb_ptr;
+}
+
+void freeTcb(Tcb *tcb) {
+	frg::unique_lock lock{*runtimeTlsMapLock};
+
+	auto &tcbs = runtimeTlsMap->tcbs;
+	void *allocation = nullptr;
+	for(size_t i = 0; i < tcbs.size(); ++i) {
+		if(tcbs[i].tcb != tcb)
+			continue;
+		allocation = tcbs[i].allocation;
+		tcbs[i] = tcbs.back();
+		tcbs.pop();
+		break;
+	}
+	__ensure(allocation);
+
+	for(size_t i = 1; i < tcb->dtvSize; ++i) {
+		auto object = runtimeTlsMap->indices[i];
+		if(object->tlsModel == TlsModel::dynamic)
+			getLdsoAllocator().free(tcb->dtvPointers[i]);
+	}
+	getLdsoAllocator().free(tcb->dtvPointers);
+	frg::destruct(getLdsoAllocator(), tcb->localKeys);
+	getLdsoAllocator().free(allocation);
 }
 
 void *accessDtvIndex(size_t index) {
@@ -2074,7 +2102,8 @@ void Loader::_publishTlsMaps(size_t previousSize) {
 	frg::unique_lock lock{*runtimeTlsMapLock};
 	size_t newSize = runtimeTlsMap->indices.size();
 
-	for (auto tcb : runtimeTlsMap->tcbs) {
+	for (auto entry : runtimeTlsMap->tcbs) {
+		auto tcb = entry.tcb;
 		if (tcb->didExit)
 			continue;
 

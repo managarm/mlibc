@@ -31,7 +31,12 @@ int pthread_kill(pthread_t thread, int sig) {
 	auto tcb = reinterpret_cast<Tcb *>(thread);
 	auto pid = getpid();
 
-	return mlibc::sysdep_or_enosys<Tgkill>(pid, tcb->tid, sig);
+	// The kernel may clear the TID once the thread exited (see SysdepTraits::cloneClearsTid).
+	auto tid = __atomic_load_n(&tcb->tid, __ATOMIC_RELAXED);
+	if (!tid)
+		return 0;
+
+	return mlibc::sysdep_or_enosys<Tgkill>(pid, tid, sig);
 }
 
 int sigaction(int signum, const struct sigaction *__restrict act, struct sigaction *__restrict oldact) {

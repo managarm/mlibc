@@ -32,6 +32,11 @@ struct ThreadExit { static constexpr bool is_noreturn = true; };
 struct PrepareStack {};
 
 // int sys_clone(void *tp, pid_t *pid_out, void *stack);
+// If SysdepTraits::cloneClearsTid is set, pid_out points to the TID in the new thread's TCB.
+// The kernel must store the TID there before the thread runs. It must zero the TID and wake its
+// futex once the thread exited and stopped using its TCB and stack; this must still happen if the
+// thread is the one that survives a sys_fork(). Furthermore, a stack that sys_prepare_stack()
+// maps must span [*stack_base, *stack_base + *guard_size + *stack_size).
 struct Clone {};
 
 // int sys_futex_wait(int *pointer, int expected, const struct timespec *time);
