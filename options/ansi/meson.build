@@ -123,6 +123,10 @@ if not no_headers
 	)
 endif
 
+# Implementations of the string functions that define no public symbols, which allows the
+# benchmarks to link them next to the host libc.
+string_impl_sources = []
+
 if fs.is_dir(host_machine.cpu_family())
 	subdir(host_machine.cpu_family())
 endif
