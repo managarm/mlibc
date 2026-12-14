@@ -1,4 +1,5 @@
 #undef _GNU_SOURCE
+#define _DEFAULT_SOURCE 1
 
 #include <string.h>
 #include <errno.h>
