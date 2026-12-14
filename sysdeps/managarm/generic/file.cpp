@@ -2783,12 +2783,13 @@ int Sysdeps<Unlinkat>::operator()(int fd, const char *path, int flags) {
 
 int Sysdeps<Access>::operator()(const char *path, int mode) { return sysdep<Faccessat>(AT_FDCWD, path, mode, 0); }
 
-int Sysdeps<Faccessat>::operator()(int dirfd, const char *pathname, int, int flags) {
+int Sysdeps<Faccessat>::operator()(int dirfd, const char *pathname, int mode, int flags) {
 	SignalGuard sguard;
 
 	managarm::posix::AccessAtRequest<SysdepsAllocator> req(getSysdepsAllocator());
 	req.set_path(frg::string<SysdepsAllocator>(getSysdepsAllocator(), pathname));
 	req.set_fd(dirfd);
+	req.set_mode(mode);
 	req.set_flags(flags);
 
 	auto [offer, send_head, send_tail, recv_resp] = exchangeMsgsSync(
