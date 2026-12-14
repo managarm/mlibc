@@ -1,4 +1,4 @@
-#define _BSD_SOURCE
+#define _GNU_SOURCE
 #include <glob.h>
 #include <fnmatch.h>
 #include <sys/stat.h>
