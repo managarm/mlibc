@@ -12,6 +12,7 @@
 #undef __MLIBC_XOPEN
 #undef __MLIBC_XOPEN_EXTENDED
 #undef __MLIBC_XOPEN2K
+#undef __MLIBC_ISOC23
 
 /* TODO: handle C spec revisions */
 
@@ -24,13 +25,17 @@
 #	define _POSIX_C_SOURCE 202405L /* POSIX 2024 */
 #	undef _XOPEN_SOURCE
 #	define _XOPEN_SOURCE 800
+#	undef _ISOC23_SOURCE
+#	define _ISOC23_SOURCE 1
 #endif
 
 #if (defined(_DEFAULT_SOURCE) \
 	|| (!defined(__STRICT_ANSI__) \
 	&& !defined(_POSIX_SOURCE) \
 	&& !defined(_POSIX_C_SOURCE) \
-	&& !defined(_XOPEN_SOURCE))) \
+	&& !defined(_XOPEN_SOURCE) \
+	&& !defined(_ISOC2X_SOURCE) \
+	&& !defined(_ISOC23_SOURCE))) \
 	|| defined(_BSD_SOURCE) || defined(_SVID_SOURCE)
 #	undef _DEFAULT_SOURCE
 #	define _DEFAULT_SOURCE	1
@@ -116,6 +121,11 @@
 #if defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2001) \
 	|| (defined(__MLIBC_XOPEN) && __MLIBC_XOPEN >= 600)
 #	define __MLIBC_XOPEN2K 1
+#endif
+
+#if defined(_ISOC23_SOURCE) || defined(_ISOC2X_SOURCE) \
+	|| (defined(__STDC_VERSION__) && __STDC_VERSION__ > 201710L)
+#	define __MLIBC_ISOC23 1
 #endif
 
 #mesondefine __MLIBC_ABI
