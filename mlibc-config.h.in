@@ -63,6 +63,16 @@
 #	endif
 #endif /* defined(_XOPEN_SOURCE) */
 
+#if defined(_DEFAULT_SOURCE)
+#	ifndef _POSIX_SOURCE
+#		define _POSIX_SOURCE 1
+#	endif
+#	if !defined(_POSIX_C_SOURCE) || (_POSIX_C_SOURCE - 0) < 202405L
+#		undef _POSIX_C_SOURCE
+#		define _POSIX_C_SOURCE 202405L
+#	endif
+#endif /* defined(_DEFAULT_SOURCE) */
+
 #if (_POSIX_C_SOURCE-0) >= 1 || defined(_XOPEN_SOURCE)
 #	define __MLIBC_POSIX1 1
 #endif
