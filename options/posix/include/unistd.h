@@ -474,9 +474,13 @@ char *get_current_dir_name(void);
 pid_t gettid(void);
 #endif
 
+#if defined(_DEFAULT_SOURCE) || __MLIBC_POSIX2024
 int getentropy(void *__buffer, size_t __size);
+#endif /* defined(_DEFAULT_SOURCE) || __MLIBC_POSIX2024 */
 
+#if defined(_GNU_SOURCE) || __MLIBC_POSIX2024
 int pipe2(int *__pipefd, int __flags);
+#endif /* defined(_GNU_SOURCE) || __MLIBC_POSIX2024 */
 
 #if defined(_GNU_SOURCE) || __MLIBC_XOPEN >= 800
 int setresuid(uid_t __ruid, uid_t __euid, uid_t __suid);

@@ -15,7 +15,7 @@
 #define TIME_UTC 1
 
 /* POSIX extensions. */
-
+#if defined(__MLIBC_POSIX1993)
 #define CLOCK_REALTIME 0
 #define CLOCK_MONOTONIC 1
 #define CLOCK_PROCESS_CPUTIME_ID 2
@@ -27,6 +27,7 @@
 #define CLOCK_REALTIME_ALARM 8
 #define CLOCK_BOOTTIME_ALARM 9
 #define CLOCK_TAI 11
+#endif /* defined(__MLIBC_POSIX1993) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -52,10 +53,14 @@ int timespec_get(struct timespec *__ptr, int __base);
 char *asctime(const struct tm *__ptr);
 char *ctime(const time_t *__timer);
 struct tm *gmtime(const time_t *__timer);
-struct tm *gmtime_r(const time_t *__restrict __timer, struct tm *__restrict __result);
 struct tm *localtime(const time_t *__timer);
 size_t strftime(char *__restrict __dest, size_t __max_size,
 		const char *__restrict __format, const struct tm *__restrict __ptr);
+
+#if defined(__MLIBC_POSIX1) || defined(__MLIBC_ISOC23)
+struct tm *gmtime_r(const time_t *__restrict __timer, struct tm *__restrict __result);
+struct tm *localtime_r(const time_t *__timer, struct tm *__buf);
+#endif /* defined(__MLIBC_POSIX1) || defined(__MLIBC_ISOC23) */
 
 #if defined(_DEFAULT_SOURCE) || __MLIBC_POSIX1
 void tzset(void);
@@ -93,14 +98,16 @@ extern long timezone;
 extern char *tzname[2];
 #endif
 
+#if defined(__MLIBC_POSIX1993)
 int nanosleep(const struct timespec *__req, struct timespec *__rem);
-
 int clock_getres(clockid_t __clockid, struct timespec *__res);
 int clock_gettime(clockid_t __clockid, struct timespec *__res);
-int clock_nanosleep(clockid_t __clockid, int __flags, const struct timespec *__req, struct timespec *__rem);
 int clock_settime(clockid_t __clockid, const struct timespec *__time);
+#endif /* defined(__MLIBC_POSIX1993) */
 
-struct tm *localtime_r(const time_t *__timer, struct tm *__buf);
+#if defined(__MLIBC_XOPEN2K)
+int clock_nanosleep(clockid_t __clockid, int __flags, const struct timespec *__req, struct timespec *__rem);
+#endif /* defined(__MLIBC_XOPEN2K) */
 
 #if defined(_DEFAULT_SOURCE) || (__MLIBC_POSIX1 && !__MLIBC_POSIX2024)
 char *asctime_r(const struct tm *__tm, char *__buf);

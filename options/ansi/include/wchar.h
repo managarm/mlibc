@@ -133,14 +133,18 @@ int wcscasecmp_l(const wchar_t *__a, const wchar_t *__b, locale_t __locale);
 size_t wcsnlen(const wchar_t *__s, size_t __maxlen);
 #endif /* __MLIBC_POSIX2008 */
 
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2024)
 size_t wcslcat(wchar_t *__restrict __dst, const wchar_t *__restrict __src, size_t __dstsize);
 size_t wcslcpy(wchar_t *__restrict __dst, const wchar_t *__restrict __src, size_t __dstsize);
+#endif /* defined(_DEFAULT_SOURCE) || defined(__MLIBC_POSIX2024) */
 
+#if defined(__MLIBC_POSIX2008)
 wchar_t *wcpcpy(wchar_t *__restrict __ws1, const wchar_t *__restrict __ws2);
 wchar_t *wcpncpy(wchar_t *__restrict __ws1, const wchar_t *__restrict __ws2, size_t __n);
 
 int wcscoll_l(const wchar_t *__l, const wchar_t *__r, locale_t __loc);
 size_t wcsxfrm_l(wchar_t *__restrict __dest, const wchar_t *__restrict __src, size_t __size, locale_t __loc);
+#endif /* defined(__MLIBC_POSIX2008) */
 
 #endif /* __MLIBC_POSIX_OPTION */
 
