@@ -5,6 +5,7 @@
 
 #include <ctype.h>
 #include <string.h>
+#include <mlibc/strings.hpp>
 
 /* This is a bit of a weird detail of the GNU implementation and C's lack of
  * overloading and strictness: GNU takes const char * and returns a char * so
@@ -74,7 +75,5 @@ void *mempcpy(void *dest, const void *src, size_t len) {
 }
 
 void explicit_bzero(void *s, size_t len) {
-  memset (s, 0, len);
-  // Compiler barrier to prevent optimizing away the memset
-  asm volatile ("" ::: "memory");
+    mlibc::explicit_bzero(s, len);
 }

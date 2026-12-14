@@ -197,6 +197,7 @@ all_test_cases = [
 	'glibc/rpmatch',
 	'glibc/strverscmp',
 	'glibc/memmem',
+	'glibc/explicit_bzero',
 	'glibc/stdio_ext',
 	'glibc/_dl_find_object',
 	'glibc/shadow',

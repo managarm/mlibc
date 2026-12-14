@@ -65,4 +65,10 @@ char *stpncpy(char *__restrict dest, const char *__restrict src, size_t n) {
 	return dest + n - nulls;
 }
 
+void explicit_bzero(void *s, size_t len) {
+  memset (s, 0, len);
+  // Compiler barrier to prevent optimizing away the memset
+  asm volatile ("" ::: "memory");
+}
+
 } // namespace mlibc
