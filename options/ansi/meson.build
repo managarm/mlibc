@@ -138,6 +138,9 @@ if not headers_only
 
 	# musl's libm relies on assignments and casts to double rounding away excess precision (e.g. on x87).
 	compiler_c_args += c_compiler.get_supported_arguments('-fexcess-precision=standard')
+	# It also relies on the compiler not assuming the default rounding mode, and not
+	# constant-folding expressions that are only evaluated to raise exceptions.
+	compiler_c_args += c_compiler.get_supported_arguments('-frounding-math')
 
 	musl_libm_files = files(
 		'musl-generic-math/__cos.c',
