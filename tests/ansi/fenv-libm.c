@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <fenv.h>
+#include <float.h>
 #include <math.h>
 
 /* qemu-m68k < version 9.1.0 cannot run the test due to missing FPU logic. */
@@ -26,7 +27,11 @@ int main() {
 
 	// These underflow to zero.
 	EXPECT_FLAGS(erfc(30.0), FE_UNDERFLOW | FE_INEXACT);
+#if LDBL_MANT_DIG != 113
+	// Binary128 long double arithmetic is done in software, and
+	// freestanding-lgrt, which is linked when libgcc is not, raises no exceptions.
 	EXPECT_FLAGS(exp2l(-20000.0L), FE_UNDERFLOW | FE_INEXACT);
+#endif
 
 	return 0;
 }
