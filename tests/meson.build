@@ -30,6 +30,7 @@ all_test_cases = [
 	'ansi/init-fini-order',
 	'ansi/creal-cimag',
 	'ansi/fenv',
+	'ansi/nextafter',
 	'ansi/qsort',
 	'ansi/raise',
 	'ansi/freopen',
