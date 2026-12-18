@@ -30,6 +30,10 @@
 #define EXPORT  __attribute__((__visibility__("default")))
 
 #ifndef MLIBC_STATIC_BUILD
+#if defined(__powerpc__) && !defined(__powerpc64__)
+extern "C" HIDDEN uintptr_t __mlibcPpcLdsoBase();
+extern "C" HIDDEN elf_dyn *__mlibcPpcDynamic();
+#endif
 extern HIDDEN void *_GLOBAL_OFFSET_TABLE_[];
 extern HIDDEN elf_dyn _DYNAMIC[];
 #endif
@@ -111,6 +115,8 @@ inline uintptr_t getLdsoBase() {
 	PCREL_ADDR(_DYNAMIC, dynamic);
 	auto linktime_dynamic = gotpc[0];
 	return dynamic - linktime_dynamic;
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	return __mlibcPpcLdsoBase();
 #else
 	#error Unknown architecture!
 #endif
@@ -122,6 +128,9 @@ inline elf_dyn *getPcDynamic() {
 	elf_dyn *dynamic;
 	PCREL_ADDR(_DYNAMIC, dynamic);
 	return dynamic;
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	// a GOT slot would still be unrelocated here
+	return __mlibcPpcDynamic();
 #else
 	return _DYNAMIC;
 #endif
@@ -432,6 +441,11 @@ extern "C" void *interpreterMain(uintptr_t *entry_stack) {
 		case DT_RELRENT:
 		case DT_PLTGOT:
 		case DT_BIND_NOW:
+#if defined(__powerpc__) && !defined(__powerpc64__)
+		// DT_PPC_GOT describes secure-PLT lazy binding state. All PLT
+		// relocations are resolved eagerly, so no resolver is installed.
+		case DT_PPC_GOT:
+#endif
 			continue;
 		case DT_FLAGS: {
 			if((ent->d_un.d_val & ~supportedDtFlags) == 0) {
