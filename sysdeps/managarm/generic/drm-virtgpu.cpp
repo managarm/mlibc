@@ -45,6 +45,12 @@ struct VirtgpuExecbuffer {
 	uint64_t out_syncobjs;
 };
 
+struct VirtgpuExecbufferSyncobj {
+	uint32_t handle;
+	uint32_t flags;
+	uint64_t point;
+};
+
 struct VirtgpuResourceCreateBlob {
 	uint32_t blob_mem;
 	uint32_t blob_flags;
@@ -280,6 +286,24 @@ int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle h
 			req.set_num_in_syncobjs(param.num_in_syncobjs);
 			req.set_num_out_syncobjs(param.num_out_syncobjs);
 
+			// The server receives syncobjs as VirtgpuExecbufferSyncobj, whatever stride userspace
+			// uses (like Linux, missing fields read as zero).
+			auto load_syncobjs = [&](uint64_t ptr, uint32_t count
+			                     ) CAP_REQUIRES(sysdepAllocatorCapability) {
+				frg::vector<VirtgpuExecbufferSyncobj, SysdepsAllocator> syncobjs{getSysdepsAllocator(
+				)};
+				syncobjs.resize(count);
+				for (uint32_t i = 0; i < count; i++)
+					memcpy(
+					    &syncobjs[i],
+					    reinterpret_cast<char *>(ptr) + size_t{i} * param.syncobj_stride,
+					    frg::min(sizeof(VirtgpuExecbufferSyncobj), size_t{param.syncobj_stride})
+					);
+				return syncobjs;
+			};
+			auto in_syncobjs = load_syncobjs(param.in_syncobjs, param.num_in_syncobjs);
+			auto out_syncobjs = load_syncobjs(param.out_syncobjs, param.num_out_syncobjs);
+
 			// The server identifies the in-fence by the credentials of its fd.
 			HelHandle in_fence_handle = kHelThisThread;
 			if (param.flags & VIRTGPU_EXECBUF_FENCE_FD_IN) {
@@ -296,6 +320,8 @@ int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle h
 			      send_req,
 			      send_command,
 			      send_handles,
+			      send_in_syncobjs,
+			      send_out_syncobjs,
 			      send_creds,
 			      send_in_fence_creds,
 			      recv_resp] =
@@ -309,6 +335,13 @@ int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle h
 			                reinterpret_cast<void *>(param.bo_handles),
 			                param.num_bo_handles * sizeof(uint32_t)
 			            ),
+			            helix_ng::sendBuffer(
+			                in_syncobjs.data(), in_syncobjs.size() * sizeof(VirtgpuExecbufferSyncobj)
+			            ),
+			            helix_ng::sendBuffer(
+			                out_syncobjs.data(),
+			                out_syncobjs.size() * sizeof(VirtgpuExecbufferSyncobj)
+			            ),
 			            helix_ng::imbueCredentials(),
 			            helix_ng::imbueCredentials(in_fence_handle),
 			            helix_ng::recvInline()
@@ -320,6 +353,8 @@ int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle h
 			        send_req,
 			        send_command,
 			        send_handles,
+			        send_in_syncobjs,
+			        send_out_syncobjs,
 			        send_creds,
 			        send_in_fence_creds,
 			        recv_resp
@@ -332,6 +367,10 @@ int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle h
 				HEL_CHECK(send_command.error());
 			if (send_handles.error() != kHelErrBufferTooSmall)
 				HEL_CHECK(send_handles.error());
+			if (send_in_syncobjs.error() != kHelErrBufferTooSmall)
+				HEL_CHECK(send_in_syncobjs.error());
+			if (send_out_syncobjs.error() != kHelErrBufferTooSmall)
+				HEL_CHECK(send_out_syncobjs.error());
 			HEL_CHECK(send_creds.error());
 			HEL_CHECK(send_in_fence_creds.error());
 			HEL_CHECK(recv_resp.error());

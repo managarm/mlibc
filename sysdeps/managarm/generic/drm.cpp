@@ -1378,6 +1378,353 @@ int ioctl_drm(
 			*result = 0;
 			return 0;
 		}
+		case DRM_IOCTL_SYNCOBJ_CREATE: {
+			auto param = reinterpret_cast<drm_syncobj_create *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjCreateRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
+
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjCreateReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			param->handle = resp.handle();
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_DESTROY: {
+			auto param = reinterpret_cast<drm_syncobj_destroy *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjDestroyRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_handle(param->handle);
+
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjDestroyReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD: {
+			auto param = reinterpret_cast<drm_syncobj_handle *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjHandleToFdRequest<SysdepsAllocator> req(
+			    getSysdepsAllocator()
+			);
+			req.set_handle(param->handle);
+			req.set_flags(param->flags);
+
+			// Our credentials let the server install the new fd.
+			auto [offer, send_ioctl_req, send_req, send_creds, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::imbueCredentials(),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_creds, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_creds.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjHandleToFdReply<SysdepsAllocator> resp(getSysdepsAllocator()
+			);
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			param->fd = resp.fd();
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE: {
+			auto param = reinterpret_cast<drm_syncobj_handle *>(arg);
+
+			// The server identifies the syncobj (or sync_file) by the credentials of its fd.
+			auto fd_handle = getHandleForFd(param->fd);
+			if (!fd_handle)
+				return EBADF;
+
+			managarm::fs::DrmIoctlSyncobjFdToHandleRequest<SysdepsAllocator> req(
+			    getSysdepsAllocator()
+			);
+			req.set_handle(param->handle);
+			req.set_flags(param->flags);
+
+			auto [offer, send_ioctl_req, send_req, send_creds, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::imbueCredentials(fd_handle),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_creds, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_creds.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjFdToHandleReply<SysdepsAllocator> resp(getSysdepsAllocator()
+			);
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			param->handle = resp.handle();
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_WAIT:
+		case DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT: {
+			bool timeline = request == DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT;
+
+			// Both structs only differ in the points of drm_syncobj_timeline_wait.
+			uint64_t handles_ptr, points_ptr = 0;
+			int64_t timeout_nsec;
+			uint32_t count_handles, flags;
+			uint32_t *first_signaled;
+			if (timeline) {
+				auto param = reinterpret_cast<drm_syncobj_timeline_wait *>(arg);
+				handles_ptr = param->handles;
+				points_ptr = param->points;
+				timeout_nsec = param->timeout_nsec;
+				count_handles = param->count_handles;
+				flags = param->flags;
+				first_signaled = &param->first_signaled;
+			} else {
+				auto param = reinterpret_cast<drm_syncobj_wait *>(arg);
+				handles_ptr = param->handles;
+				timeout_nsec = param->timeout_nsec;
+				count_handles = param->count_handles;
+				flags = param->flags;
+				first_signaled = &param->first_signaled;
+			}
+
+			managarm::fs::DrmIoctlSyncobjWaitRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(flags);
+			req.set_timeout_nsec(timeout_nsec);
+			for (uint32_t i = 0; i < count_handles; i++) {
+				req.add_handles(reinterpret_cast<uint32_t *>(handles_ptr)[i]);
+				// Like on Linux, NULL points wait for point 0 of every handle.
+				if (timeline)
+					req.add_points(points_ptr ? reinterpret_cast<uint64_t *>(points_ptr)[i] : 0);
+			}
+
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjWaitReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+			if (resp.timed_out())
+				return ETIME;
+
+			*first_signaled = resp.first_signaled();
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_RESET: {
+			auto param = reinterpret_cast<drm_syncobj_array *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjResetRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			for (uint32_t i = 0; i < param->count_handles; i++)
+				req.add_handles(reinterpret_cast<uint32_t *>(param->handles)[i]);
+
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjResetReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_SIGNAL:
+		case DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL: {
+			managarm::fs::DrmIoctlSyncobjSignalRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			if (request == DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL) {
+				auto param = reinterpret_cast<drm_syncobj_timeline_array *>(arg);
+				if (param->flags)
+					return EINVAL;
+				auto points = reinterpret_cast<uint64_t *>(param->points);
+				for (uint32_t i = 0; i < param->count_handles; i++) {
+					req.add_handles(reinterpret_cast<uint32_t *>(param->handles)[i]);
+					// Like on Linux, NULL points signal point 0 of every handle.
+					req.add_points(points ? points[i] : 0);
+				}
+			} else {
+				auto param = reinterpret_cast<drm_syncobj_array *>(arg);
+				for (uint32_t i = 0; i < param->count_handles; i++)
+					req.add_handles(reinterpret_cast<uint32_t *>(param->handles)[i]);
+			}
+
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjSignalReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_QUERY: {
+			auto param = reinterpret_cast<drm_syncobj_timeline_array *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjQueryRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_flags(param->flags);
+			for (uint32_t i = 0; i < param->count_handles; i++)
+				req.add_handles(reinterpret_cast<uint32_t *>(param->handles)[i]);
+
+			auto [offer, send_ioctl_req, send_req, send_req_tail, recv_resp, recv_points] =
+			    exchangeMsgsSync(
+			        handle,
+			        helix_ng::offer(
+			            helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			            helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
+			            helix_ng::recvInline(),
+			            helix_ng::recvBuffer(
+			                reinterpret_cast<void *>(param->points),
+			                param->count_handles * sizeof(uint64_t)
+			            )
+			        )
+			    );
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, send_req_tail, recv_resp, recv_points))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(send_req_tail.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjQueryReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+			HEL_CHECK(recv_points.error());
+
+			*result = 0;
+			return 0;
+		}
+		case DRM_IOCTL_SYNCOBJ_TRANSFER: {
+			auto param = reinterpret_cast<drm_syncobj_transfer *>(arg);
+
+			managarm::fs::DrmIoctlSyncobjTransferRequest<SysdepsAllocator> req(
+			    getSysdepsAllocator()
+			);
+			req.set_src_handle(param->src_handle);
+			req.set_dst_handle(param->dst_handle);
+			req.set_src_point(param->src_point);
+			req.set_dst_point(param->dst_point);
+			req.set_flags(param->flags);
+
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::DrmIoctlSyncobjTransferReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			*result = 0;
+			return 0;
+		}
 	}
 
 	mlibc::infoLogger() << "mlibc: Unexpected DRM ioctl with number: 0x"
