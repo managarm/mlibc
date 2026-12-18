@@ -26,9 +26,12 @@ size_t strxfrm_l(char *__restrict __dest, const char *__restrict __src, size_t _
 
 char *strerror_l(int __errnum, locale_t __locale);
 
+#if defined(_DEFAULT_SOURCE)
+char *strcasestr(const char *__s1, const char *__s2);
+#endif /* defined(_DEFAULT_SOURCE) */
+
 /* GNU extensions. */
 #if defined(_GNU_SOURCE)
-char *strcasestr(const char *__s1, const char *__s2);
 #define strdupa(x) ({ \
 	const char *__str = (x); \
 	size_t __len = strlen(__str) + 1; \
