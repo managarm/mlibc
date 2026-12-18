@@ -245,6 +245,8 @@ int Sysdeps<TpSet>::operator()(void *pointer) {
 		return e;
 #elif defined(__loongarch64)
 	asm volatile ("move $tp, %0" :: "r"(pointer));
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	asm volatile ("mr 2, %0" :: "r"(pointer) : "r2");
 #else
 #error "Missing architecture specific code."
 #endif
@@ -550,7 +552,8 @@ int Sysdeps<FdToPath>::operator()(int fd, char **out) {
 	return 0;
 }
 
-# if defined(__i386__) || defined(__x86_64__) || defined(__aarch64__) || defined(__m68k__)
+# if defined(__i386__) || defined(__x86_64__) || defined(__aarch64__) || defined(__m68k__) \
+     || (defined(__powerpc__) && !defined(__powerpc64__))
 #  define HAS_SA_RESTORER 1
 # elif defined(__riscv) || defined(__loongarch64)
 // no restorer member, kernel uses the vDSO trampoline automatically
@@ -1740,6 +1743,8 @@ int Sysdeps<BeforeCancellableSyscall>::operator()(ucontext_t *uct) {
 	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.gregs[R_PC]);
 #elif defined(__loongarch64)
 	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.pc);
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.uc_regs->gregs[PT_NIP]);
 #else
 #error "Missing architecture specific code."
 #endif
