@@ -165,7 +165,7 @@ typedef void (*__sighandler) (int);
 
 #if __MLIBC_XOPEN
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__m68k__)
+#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__m68k__) || (defined(__powerpc__) && !defined(__powerpc64__))
 #define MINSIGSTKSZ 2048
 #define SIGSTKSZ 8192
 #elif defined(__aarch64__)
@@ -444,6 +444,64 @@ typedef struct __ucontext {
 	sigset_t uc_sigmask;
 	struct _libc_fpstate __fpregs_mem;
 	unsigned long __ssp[4];
+} ucontext_t;
+
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+
+#define NGREG 48
+typedef unsigned long greg_t;
+typedef greg_t gregset_t[NGREG];
+
+typedef struct {
+	double fpregs[32];
+	double fpscr;
+	unsigned int __pad[2];
+} fpregset_t;
+
+typedef struct {
+	unsigned int vrregs[32][4];
+	unsigned int vrsave;
+	unsigned int __pad[2];
+	unsigned int vscr;
+} vrregset_t;
+
+typedef struct {
+	gregset_t gregs;
+	fpregset_t fpregs;
+	vrregset_t vrregs __attribute__((__aligned__(16)));
+} mcontext_t;
+
+/* Indices into gregs, as in the kernel's asm/ptrace.h. */
+#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(__MLIBC_BUILDING_MLIBC)
+enum { PT_NIP = 32, PT_MSR = 33, PT_ORIG_R3 = 34, PT_CTR = 35, PT_LNK = 36,
+	PT_XER = 37, PT_CCR = 38, PT_MQ = 39, PT_TRAP = 40, PT_DAR = 41, PT_DSISR = 42,
+	PT_RESULT = 43 };
+#define PT_NIP PT_NIP
+#define PT_MSR PT_MSR
+#define PT_ORIG_R3 PT_ORIG_R3
+#define PT_CTR PT_CTR
+#define PT_LNK PT_LNK
+#define PT_XER PT_XER
+#define PT_CCR PT_CCR
+#define PT_MQ PT_MQ
+#define PT_TRAP PT_TRAP
+#define PT_DAR PT_DAR
+#define PT_DSISR PT_DSISR
+#define PT_RESULT PT_RESULT
+#endif
+
+struct pt_regs;
+typedef struct __ucontext {
+	unsigned long uc_flags;
+	struct __ucontext *uc_link;
+	stack_t uc_stack;
+	int __reserved[7];
+	union {
+		struct pt_regs *regs;
+		mcontext_t *uc_regs;
+	} uc_mcontext;
+	sigset_t uc_sigmask;
+	char uc_reg_space[sizeof(mcontext_t) + 12];
 } ucontext_t;
 
 #elif defined(__riscv) && __riscv_xlen == 64
