@@ -11,7 +11,7 @@ extern "C" {
 
 typedef unsigned long elf_greg_t;
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__loongarch64) || defined(__m68k__)
+#if defined(__x86_64__) || defined(__i386__) || defined(__loongarch64) || defined(__m68k__) || defined(__sh__)
 #	include <sys/user.h>
 
 #	define ELF_NGREG (sizeof (struct user_regs_struct) / sizeof (elf_greg_t))

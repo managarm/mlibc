@@ -87,7 +87,7 @@ struct stat {
 	int __pad3[2];
 };
 
-#elif defined(__i386__) || defined (__m68k__)
+#elif defined(__i386__) || defined (__m68k__) || defined(__sh__)
 
 struct stat {
 	dev_t st_dev;

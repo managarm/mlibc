@@ -1,0 +1,13 @@
+[binaries]
+c = 'sh4eb-linux-gnu-gcc'
+cpp = 'sh4eb-linux-gnu-g++'
+exe_wrapper = 'qemu-sh4eb'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'sh4'
+cpu = 'sh4eb'
+endian = 'big'
+
+[properties]
+skip_sanity_check = true
