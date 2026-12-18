@@ -70,6 +70,7 @@ size_t strspn(const char *__s, const char *__chrs);
 char *strtok(char *__restrict __s, const char *__restrict __delimiter);
 
 /* This is a GNU extension. */
+#if defined(_GNU_SOURCE)
 #ifdef __cplusplus
 extern "C++" {
 
@@ -80,6 +81,7 @@ char *strchrnul(char *__s, int __c) __asm__("strchrnul");
 #else
 char *strchrnul(const char *__s, int __c);
 #endif
+#endif /* defined(_GNU_SOURCE) */
 
 /* [7.24.6] Miscellaneous functions */
 
