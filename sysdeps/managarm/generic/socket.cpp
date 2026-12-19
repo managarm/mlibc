@@ -5,6 +5,7 @@
 #include <linux/filter.h>
 #include <linux/if_packet.h>
 #include <linux/netlink.h>
+#include <linux/sockios.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -604,6 +605,11 @@ int Sysdeps<Listen>::operator()(int fd, int) {
 	managarm::fs::SvrResponse<SysdepsAllocator> resp(getSysdepsAllocator());
 	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
 	return resp.error() | toErrno;
+}
+
+int Sysdeps<Sockatmark>::operator()(int sockfd, int *out) {
+	int result;
+	return sysdep<Ioctl>(sockfd, SIOCATMARK, out, &result);
 }
 
 int Sysdeps<Shutdown>::operator()(int fd, int how) {

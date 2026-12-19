@@ -48,6 +48,7 @@ struct ManagarmSysdepTags :
 	Peername,
 	Listen,
 	Shutdown,
+	Sockatmark,
 	GetPriority,
 	SetPriority,
 	Capget,
