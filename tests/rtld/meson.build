@@ -37,7 +37,7 @@ rtld_test_cases = [
 	'interpose',
 ]
 
-if host_machine.cpu_family() != 'm68k'
+if host_machine.cpu_family() not in ['m68k', 'ppc']
 	rtld_test_cases += [
 		'tlsdesc',
 	]
