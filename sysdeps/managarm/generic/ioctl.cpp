@@ -8,6 +8,7 @@
 #include <linux/kd.h>
 #include <linux/kvm.h>
 #include <linux/nvme_ioctl.h>
+#include <linux/sockios.h>
 #include <linux/sync_file.h>
 #include <linux/usb/cdc-wdm.h>
 #include <linux/vt.h>
@@ -204,6 +205,44 @@ int Sysdeps<Ioctl>::operator()(int fd, unsigned long request, void *arg, int *re
 				*result = 0;
 				return 0;
 			}
+		}
+		case SIOCATMARK: {
+			auto argp = reinterpret_cast<int *>(arg);
+
+			auto handle = getHandleForFd(fd);
+			if (!handle)
+				return EBADF;
+
+			if (!argp)
+				return EINVAL;
+
+			managarm::fs::GenericIoctlRequest<SysdepsAllocator> req(getSysdepsAllocator());
+			req.set_command(SIOCATMARK);
+
+			auto [offer, send_ioctl_req, send_req, recv_resp] = exchangeMsgsSync(
+			    handle,
+			    helix_ng::offer(
+			        helix_ng::sendBragiHeadOnly(ioctl_req, getSysdepsAllocator()),
+			        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+			        helix_ng::recvInline()
+			    )
+			);
+
+			HEL_CHECK(offer.error());
+			if (dismissed(send_ioctl_req, send_req, recv_resp))
+				return ENOTTY;
+			HEL_CHECK(send_ioctl_req.error());
+			HEL_CHECK(send_req.error());
+			HEL_CHECK(recv_resp.error());
+
+			managarm::fs::GenericIoctlReply<SysdepsAllocator> resp(getSysdepsAllocator());
+			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
+
+			*argp = resp.result();
+			*result = 0;
+			return 0;
 		}
 		case FIOCLEX: {
 			managarm::posix::IoctlFioclexRequest<SysdepsAllocator> req(getSysdepsAllocator());
