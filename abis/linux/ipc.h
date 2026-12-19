@@ -30,6 +30,20 @@ extern "C" {
 
 typedef int key_t;
 
+#if defined(__powerpc__) && !defined(__powerpc64__)
+/* Matches the kernel's PowerPC32 ipc64_perm, which is 48 bytes long. */
+struct ipc_perm {
+	key_t __ipc_perm_key;
+	uid_t uid;
+	gid_t gid;
+	uid_t cuid;
+	gid_t cgid;
+	mode_t mode;
+	unsigned int __ipc_perm_seq;
+	unsigned int __pad1;
+	unsigned long long __unused[2];
+};
+#else
 struct ipc_perm {
 	key_t __ipc_perm_key;
 	uid_t uid;
@@ -40,6 +54,7 @@ struct ipc_perm {
 	int __ipc_perm_seq;
 	long __unused[2];
 };
+#endif
 
 #define ipc64_perm ipc_perm
 
