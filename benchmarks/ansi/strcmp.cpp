@@ -1,80 +1,57 @@
-#include <benchmark/benchmark.h>
-#include <assert.h>
-#include <stdlib.h>
 #include <string.h>
 
-#define MAX_LEN (16384+8)
+#include "../common.hpp"
 
-static char buf1[MAX_LEN];
-static char buf2[MAX_LEN];
-
-typedef int (*strcmp_func)(const char*, const char*);
+using strcmp_func = int (*)(const char *, const char *);
 
 extern "C" {
-#if !USE_HOST_LIBC && !USE_CROSS_LIBC
-int __mlibc_strcmp_default(const char *s1, const char *s2);
-
 #if defined(__x86_64__)
 int __mlibc_strcmp_sse2(const char *s1, const char *s2);
 int __mlibc_strcmp_sse4_2(const char *s1, const char *s2);
 int __mlibc_strcmp_avx2(const char *s1, const char *s2);
-#endif // defined(__x86_64__)
-#endif // !USE_HOST_LIBC && !USE_CROSS_LIBC
+#endif
 }
 
-static void run_strcmp_bench(benchmark::State& state, strcmp_func func, bool equal) {
-	size_t len = state.range(0);
+static char buf1[bench::bufferSize];
+static char buf2[bench::bufferSize];
 
-	memset(buf1, 'a', MAX_LEN - 1);
-	memset(buf2, 'a', MAX_LEN - 1);
-	buf1[MAX_LEN - 1] = '\0';
-	buf2[MAX_LEN - 1] = '\0';
+static void run(benchmark::State &state, strcmp_func fn, size_t length, bool equal) {
+	memset(buf1, 'a', sizeof(buf1));
+	memset(buf2, 'a', sizeof(buf2));
+	char *s1 = buf1 + bench::misalignment;
+	char *s2 = buf2 + bench::misalignment;
+	s1[length] = '\0';
+	s2[length] = '\0';
+	if (!equal)
+		s2[length - 1] = 'c';
 
-	buf1[len] = '\0';
-	buf2[len] = '\0';
-	if (!equal && len > 0)
-		buf2[len - 1] = 'c';
-
-	const char *s1 = buf1 + 7;
-	const char *s2 = buf2 + 7;
-
+	benchmark::DoNotOptimize(fn);
 	for (auto _ : state) {
-		int ret = func(s1, s2);
+		int ret = fn(s1, s2);
 		benchmark::DoNotOptimize(ret);
 		benchmark::ClobberMemory();
 	}
-
-	buf1[len] = 'a';
-	buf2[len] = 'a';
-	if (!equal && len > 0)
-		buf2[len - 1] = 'a';
 }
 
-static void custom_args(benchmark::internal::Benchmark* b) {
-	for (size_t len : {8, 16, 64, 128, 256, 1024, 4096, 16384}) {
-		b->Arg(len);
-	}
-}
-
-template <strcmp_func Func, bool Equal>
-static void bench_strcmp(benchmark::State& state) {
-	volatile strcmp_func f = Func;
-	run_strcmp_bench(state, f, Equal);
-}
-
-BENCHMARK_TEMPLATE(bench_strcmp, strcmp, true)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, strcmp, false)->Apply(custom_args);
-
-#if !USE_HOST_LIBC && !USE_CROSS_LIBC
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_default, true)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_default, false)->Apply(custom_args);
-
+[[maybe_unused]] static bool registered = [] {
+	__builtin_cpu_init();
+	std::initializer_list<bench::Variant<strcmp_func>> variants = {
+		{"host", strcmp},
 #if defined(__x86_64__)
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_sse2, true)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_sse2, false)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_sse4_2, true)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_sse4_2, false)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_avx2, true)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strcmp, __mlibc_strcmp_avx2, false)->Apply(custom_args);
-#endif // defined(__x86_64__)
-#endif // !USE_HOST_LIBC && !USE_CROSS_LIBC
+		{"mlibc-sse2", __mlibc_strcmp_sse2},
+		{"mlibc-sse4.2", __mlibc_strcmp_sse4_2, __builtin_cpu_supports("sse4.2") != 0},
+		{"mlibc-avx2", __mlibc_strcmp_avx2, __builtin_cpu_supports("avx2") != 0},
+#endif
+	};
+
+	bench::registerVariants("strcmp", variants,
+		[](benchmark::State &state, strcmp_func fn, size_t length) {
+			run(state, fn, length, true);
+		});
+	// The strings differ in their last character.
+	bench::registerVariants("strcmp-mismatch", variants,
+		[](benchmark::State &state, strcmp_func fn, size_t length) {
+			run(state, fn, length, false);
+		});
+	return true;
+}();
