@@ -3,6 +3,7 @@
 
 #include <array>
 #include <bits/nl_item.h>
+#include <bits/nl_items.h>
 #include <frg/span.hpp>
 #include <locale.h>
 #include <mlibc/allocator.hpp>
