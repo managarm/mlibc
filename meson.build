@@ -571,6 +571,7 @@ if not no_headers
 		'options/internal/include/bits/locale.h',
 		'options/internal/include/bits/locale-internals.h',
 		'options/internal/include/bits/nl_item.h',
+		'options/internal/include/bits/nl_items.h',
 		'options/internal/include/bits/null.h',
 		'options/internal/include/bits/off_t.h',
 		'options/internal/include/bits/file.h',

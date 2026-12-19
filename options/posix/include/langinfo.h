@@ -8,6 +8,7 @@ extern "C" {
 
 #include <bits/posix/locale_t.h>
 #include <bits/nl_item.h>
+#include <bits/nl_items.h>
 
 #ifndef __MLIBC_ABI_ONLY
 

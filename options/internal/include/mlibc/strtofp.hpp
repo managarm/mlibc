@@ -2,7 +2,7 @@
 #define MLIBC_STRTOFP_HPP
 
 #include <bits/ensure.h>
-#include <bits/nl_item.h>
+#include <bits/nl_items.h>
 #include <frg/string.hpp>
 #include <mlibc/charcode.hpp>
 #include <mlibc/charset.hpp>
