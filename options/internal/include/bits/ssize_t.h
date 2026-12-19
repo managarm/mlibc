@@ -2,14 +2,9 @@
 #ifndef _MLIBC_INTERNAL_SSIZE_T_H
 #define _MLIBC_INTERNAL_SSIZE_T_H
 
-/* TODO: use ptrdiff_t instead? */
-#if __UINTPTR_MAX__ == __UINT64_MAX__
-typedef long ssize_t;
-#elif __UINTPTR_MAX__ == __UINT32_MAX__
-typedef int ssize_t;
-#else
-#error "unsupported architecture"
-#endif
+/* Match the compiler's signed pointer-difference type, including targets
+   whose 32-bit size_t is unsigned long rather than unsigned int. */
+typedef __PTRDIFF_TYPE__ ssize_t;
 
 #endif /* _MLIBC_INTERNAL_SSIZE_T_H */
 

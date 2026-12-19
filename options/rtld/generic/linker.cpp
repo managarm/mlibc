@@ -124,6 +124,12 @@ elf_addr handleIfunc(elf_addr addr) {
 			._hwcap = getauxval(AT_HWCAP),
 		};
 		return reinterpret_cast<ifunc_handler>(addr)(&ifunc_arg);
+	#elif defined(__powerpc__) && !defined(__powerpc64__)
+		unsigned long hwcap2 = 0;
+		#ifdef AT_HWCAP2
+			hwcap2 = getauxval(AT_HWCAP2);
+		#endif
+		return reinterpret_cast<ifunc_handler>(addr)(getauxval(AT_HWCAP), hwcap2);
 	#elif defined(__i386__) || defined(__x86_64__) || defined(__m68k__)
 		return reinterpret_cast<ifunc_handler>(addr)();
 	#else
@@ -2522,10 +2528,14 @@ void panicOnPltLazyBinding() {
 } // namespace
 
 void Loader::_processLazyRelocations(SharedObject *object) {
+	// Secure PPC PLT entries are function pointers without the reserved
+	// object/resolver slots used by the other supported architectures.
+#if !defined(__powerpc__) || defined(__powerpc64__)
 	if(object->globalOffsetTable) {
 		object->globalOffsetTable[1] = object;
 		object->globalOffsetTable[2] = (void *)&panicOnPltLazyBinding;
 	}
+#endif
 
 	if(!object->lazyTableSize)
 		return;

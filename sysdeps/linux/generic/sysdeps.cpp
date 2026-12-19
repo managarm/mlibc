@@ -245,6 +245,8 @@ int Sysdeps<TpSet>::operator()(void *pointer) {
 		return e;
 #elif defined(__loongarch64)
 	asm volatile ("move $tp, %0" :: "r"(pointer));
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	asm volatile ("mr 2, %0" :: "r"(pointer) : "r2");
 #else
 #error "Missing architecture specific code."
 #endif
@@ -550,7 +552,8 @@ int Sysdeps<FdToPath>::operator()(int fd, char **out) {
 	return 0;
 }
 
-# if defined(__i386__) || defined(__x86_64__) || defined(__aarch64__) || defined(__m68k__)
+# if defined(__i386__) || defined(__x86_64__) || defined(__aarch64__) || defined(__m68k__) \
+     || (defined(__powerpc__) && !defined(__powerpc64__))
 #  define HAS_SA_RESTORER 1
 # elif defined(__riscv) || defined(__loongarch64)
 // no restorer member, kernel uses the vDSO trampoline automatically
@@ -1740,6 +1743,8 @@ int Sysdeps<BeforeCancellableSyscall>::operator()(ucontext_t *uct) {
 	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.gregs[R_PC]);
 #elif defined(__loongarch64)
 	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.pc);
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+	auto pc = reinterpret_cast<void*>(uct->uc_mcontext.uc_regs->gregs[PT_NIP]);
 #else
 #error "Missing architecture specific code."
 #endif
@@ -2436,6 +2441,37 @@ struct ksemid64_ds {
 	unsigned long __unused3 = 0;
 	unsigned long __unused4 = 0;
 };
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+// PowerPC32 is big-endian: the kernel stores the high word of each 64-bit time first.
+struct ksemid64_ds {
+	ksemid64_ds() = default;
+	ksemid64_ds(struct semid_ds &s)
+	: sem_perm{s.sem_perm},
+	  sem_otime_high{static_cast<unsigned long>(s.sem_otime >> 32)},
+	  sem_otime{static_cast<unsigned long>(s.sem_otime)},
+	  sem_ctime_high{static_cast<unsigned long>(s.sem_ctime >> 32)},
+	  sem_ctime{static_cast<unsigned long>(s.sem_ctime)},
+	  sem_nsems{s.sem_nsems} {}
+
+	explicit operator struct semid_ds() {
+		return semid_ds{
+			.sem_perm = sem_perm,
+			.sem_otime = static_cast<time_t>(sem_otime) | (static_cast<time_t>(sem_otime_high) << 32),
+			.sem_ctime = static_cast<time_t>(sem_ctime) | (static_cast<time_t>(sem_ctime_high) << 32),
+			.sem_nsems = sem_nsems,
+			.__unused = {},
+		};
+	}
+
+	struct ipc_perm sem_perm;
+	unsigned long sem_otime_high;
+	unsigned long sem_otime;
+	unsigned long sem_ctime_high;
+	unsigned long sem_ctime;
+	unsigned long sem_nsems;
+	unsigned long __unused3 = 0;
+	unsigned long __unused4 = 0;
+};
 #elif __INTPTR_WIDTH__ == 32
 struct ksemid64_ds {
 	ksemid64_ds() = default;
@@ -2567,6 +2603,54 @@ int Sysdeps<Splice>::operator()(int in_fd, off_t *in_off, int out_fd, off_t *out
 	return 0;
 }
 
+#if defined(__powerpc__) && !defined(__powerpc64__)
+// PowerPC32 is big-endian: the kernel stores the high word of each 64-bit time
+// first, and places the segment size after the times.
+struct kshmid64_ds {
+	kshmid64_ds() = default;
+	kshmid64_ds(shmid_ds &m)
+	: shm_perm{m.shm_perm},
+	  shm_atime_high{static_cast<unsigned long>(m.shm_atime >> 32)},
+	  shm_atime{static_cast<unsigned long>(m.shm_atime)},
+	  shm_dtime_high{static_cast<unsigned long>(m.shm_dtime >> 32)},
+	  shm_dtime{static_cast<unsigned long>(m.shm_dtime)},
+	  shm_ctime_high{static_cast<unsigned long>(m.shm_ctime >> 32)},
+	  shm_ctime{static_cast<unsigned long>(m.shm_ctime)},
+	  shm_segsz{m.shm_segsz},
+	  shm_cpid{m.shm_cpid},
+	  shm_lpid{m.shm_lpid},
+	  shm_nattch{m.shm_nattch} {}
+
+	explicit operator shmid_ds() {
+		return shmid_ds{
+			.shm_perm = shm_perm,
+			.shm_segsz = shm_segsz,
+			.shm_atime = static_cast<time_t>(shm_atime) | (static_cast<time_t>(shm_atime_high) << 32),
+			.shm_dtime = static_cast<time_t>(shm_dtime) | (static_cast<time_t>(shm_dtime_high) << 32),
+			.shm_ctime = static_cast<time_t>(shm_ctime) | (static_cast<time_t>(shm_ctime_high) << 32),
+			.shm_cpid = shm_cpid,
+			.shm_lpid = shm_lpid,
+			.shm_nattch = shm_nattch,
+			.__unused = {},
+		};
+	}
+
+	struct ipc_perm shm_perm;
+	unsigned long shm_atime_high;
+	unsigned long shm_atime;
+	unsigned long shm_dtime_high;
+	unsigned long shm_dtime;
+	unsigned long shm_ctime_high;
+	unsigned long shm_ctime;
+	unsigned long __unused4 = 0;
+	size_t shm_segsz;
+	pid_t shm_cpid;
+	pid_t shm_lpid;
+	unsigned long shm_nattch;
+	unsigned long __unused5 = 0;
+	unsigned long __unused6 = 0;
+};
+#else
 struct kshmid64_ds {
 	kshmid64_ds() = default;
 	kshmid64_ds(shmid_ds &m)
@@ -2619,6 +2703,7 @@ struct kshmid64_ds {
 	unsigned long shm_nattch;
 	unsigned long __unused[2];
 };
+#endif
 
 int Sysdeps<Shmat>::operator()(void **seg_start, int shmid, const void *shmaddr, int shmflg) {
 #if __INTPTR_WIDTH__ == 32
@@ -2747,6 +2832,55 @@ int Sysdeps<InetConfigured>::operator()(bool *ipv4, bool *ipv6) {
 }
 #endif // !defined(MLIBC_BUILDING_RTLD)
 
+#if defined(__powerpc__) && !defined(__powerpc64__)
+// PowerPC32 is big-endian: the kernel stores the high word of each 64-bit time first.
+struct kmsqid64_ds {
+	kmsqid64_ds() = default;
+	kmsqid64_ds(msqid_ds &m)
+	: msg_perm{m.msg_perm},
+	  msg_stime_high{static_cast<unsigned long>(m.msg_stime >> 32)},
+	  msg_stime{static_cast<unsigned long>(m.msg_stime)},
+	  msg_rtime_high{static_cast<unsigned long>(m.msg_rtime >> 32)},
+	  msg_rtime{static_cast<unsigned long>(m.msg_rtime)},
+	  msg_ctime_high{static_cast<unsigned long>(m.msg_ctime >> 32)},
+	  msg_ctime{static_cast<unsigned long>(m.msg_ctime)},
+	  msg_cbytes{m.msg_cbytes},
+	  msg_qnum{m.msg_qnum},
+	  msg_qbytes{m.msg_qbytes},
+	  msg_lspid{m.msg_lspid},
+	  msg_lrpid{m.msg_lrpid} {}
+
+	explicit operator msqid_ds() {
+		return msqid_ds{
+			.msg_perm = msg_perm,
+			.msg_stime = static_cast<time_t>(msg_stime) | (static_cast<time_t>(msg_stime_high) << 32),
+			.msg_rtime = static_cast<time_t>(msg_rtime) | (static_cast<time_t>(msg_rtime_high) << 32),
+			.msg_ctime = static_cast<time_t>(msg_ctime) | (static_cast<time_t>(msg_ctime_high) << 32),
+			.msg_cbytes = msg_cbytes,
+			.msg_qnum = msg_qnum,
+			.msg_qbytes = msg_qbytes,
+			.msg_lspid = msg_lspid,
+			.msg_lrpid = msg_lrpid,
+			.__unused = {},
+		};
+	}
+
+	struct ipc_perm msg_perm;
+	unsigned long msg_stime_high;
+	unsigned long msg_stime;
+	unsigned long msg_rtime_high;
+	unsigned long msg_rtime;
+	unsigned long msg_ctime_high;
+	unsigned long msg_ctime;
+	unsigned long msg_cbytes;
+	msgqnum_t msg_qnum;
+	msglen_t msg_qbytes;
+	pid_t msg_lspid;
+	pid_t msg_lrpid;
+	unsigned long __unused4 = 0;
+	unsigned long __unused5 = 0;
+};
+#else
 struct kmsqid64_ds {
 	kmsqid64_ds() = default;
 	kmsqid64_ds(msqid_ds &m)
@@ -2802,6 +2936,7 @@ struct kmsqid64_ds {
 	pid_t msg_lrpid;
 	unsigned long __unused[2] = {};
 };
+#endif
 
 int Sysdeps<Msgctl>::operator()(int q, int cmd, struct msqid_ds *buf) {
 #if __INTPTR_WIDTH__ == 32

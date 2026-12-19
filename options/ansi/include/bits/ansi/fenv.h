@@ -72,6 +72,25 @@ typedef struct {
 typedef unsigned int fexcept_t;
 typedef unsigned int fenv_t;
 
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+
+#define FE_INVALID 0x20000000
+#define FE_OVERFLOW 0x10000000
+#define FE_UNDERFLOW 0x08000000
+#define FE_DIVBYZERO 0x04000000
+#define FE_INEXACT 0x02000000
+#define FE_ALL_EXCEPT 0x3e000000
+
+#define FE_TONEAREST 0
+#define FE_TOWARDZERO 1
+#define FE_UPWARD 2
+#define FE_DOWNWARD 3
+
+#if !defined(__ASSEMBLER__)
+typedef unsigned int fexcept_t;
+typedef double fenv_t;
+#endif
+
 #elif defined (__m68k__)
 
 #if __HAVE_68881__ || __mcffpu__ || __HAVE_FPU_

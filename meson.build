@@ -136,6 +136,10 @@ if not headers_only
 	mlibc_link_args = ['-nostdlib']
 	add_project_arguments('-Werror=misleading-indentation', language: ['c', 'cpp'])
 	add_project_arguments('-fno-rtti', '-fno-exceptions', language: 'cpp')
+	if host_machine.cpu_family() == 'ppc'
+		# Bootstrap relocation must not read a jump table through the GOT.
+		add_project_arguments('-fno-jump-tables', language: ['c', 'cpp'])
+	endif
 
 	# mlibc uses the priority range reserved for the C library, which GCC warns about.
 	add_project_arguments(cpp_compiler.get_supported_arguments('-Wno-prio-ctor-dtor'),
@@ -229,6 +233,7 @@ if default_library_paths.length() == 0
 	target_word_size = {
 		'x86_64': 64,
 		'x86': 32,
+		'ppc': 32,
 		'riscv64': 64,
 		'riscv32': 32,
 		'aarch64': 64,
@@ -245,6 +250,7 @@ endif
 
 lacks_qword_atomics = host_machine.cpu_family() in [
 	'm68k',
+	'ppc',
 ]
 
 if get_option('mlibc_abi') == 'next'
@@ -773,6 +779,12 @@ if not headers_only
 		)
 		hide_everything_ld = (meson.current_source_dir()
 				      / 'scripts/hide-everything.ld')
+		if host_machine.cpu_family() == 'ppc'
+			# 32-bit PowerPC has no 64-bit atomics in hardware: libc provides the
+			# helpers, and programs compiled with plain clang have no libatomic.
+			hide_everything_ld = (meson.current_source_dir()
+					      / 'scripts/hide-everything-ppc.ld')
+		endif
 		libc_shared = shared_library('c', libc_all_sources,
 			c_args: [mlibc_c_args],
 			cpp_args: [libc_cpp_args],
