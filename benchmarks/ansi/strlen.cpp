@@ -1,66 +1,39 @@
-#include <benchmark/benchmark.h>
-#include <assert.h>
-#include <stdlib.h>
 #include <string.h>
 
-#define MAX_LEN (16384+8)
+#include "../common.hpp"
 
-static char buf[MAX_LEN];
-
-typedef size_t (*strlen_func)(const char*);
+using strlen_func = size_t (*)(const char *);
 
 extern "C" {
-#if !USE_HOST_LIBC && !USE_CROSS_LIBC
-size_t __mlibc_strlen_default(const char *s);
-
 #if defined(__x86_64__)
 size_t __mlibc_strlen_sse2(const char *s);
 size_t __mlibc_strlen_avx2(const char *s);
-#endif // defined(__x86_64__)
-#endif // !USE_HOST_LIBC && !USE_CROSS_LIBC
+#endif
 }
 
-static void run_strlen_bench(benchmark::State& state, strlen_func func) {
-	size_t len = state.range(0);
+static char buf[bench::bufferSize];
 
-	memset(buf, 'a', MAX_LEN - 1);
-	buf[MAX_LEN - 1] = '\0';
+static void run(benchmark::State &state, strlen_func fn, size_t length) {
+	memset(buf, 'a', sizeof(buf));
+	char *s = buf + bench::misalignment;
+	s[length] = '\0';
 
-	buf[len] = '\0';
-
-	benchmark::DoNotOptimize(buf);
-	benchmark::ClobberMemory();
-
-	const char *s = buf + 7;
-
+	benchmark::DoNotOptimize(fn);
 	for (auto _ : state) {
-		size_t ret = func(s);
+		size_t ret = fn(s);
 		benchmark::DoNotOptimize(ret);
 		benchmark::ClobberMemory();
 	}
-
-	buf[len] = 'a';
 }
 
-static void custom_args(benchmark::internal::Benchmark* b) {
-	for (size_t len : {8, 16, 64, 128, 256, 1024, 4096, 16384}) {
-		b->Arg(len);
-	}
-}
-
-template <strlen_func Func>
-static void bench_strlen(benchmark::State& state) {
-	volatile strlen_func f = Func;
-	run_strlen_bench(state, f);
-}
-
-#if USE_HOST_LIBC || USE_CROSS_LIBC
-BENCHMARK_TEMPLATE(bench_strlen, strlen)->Apply(custom_args);
-#else
-BENCHMARK_TEMPLATE(bench_strlen, __mlibc_strlen_default)->Apply(custom_args);
-
+[[maybe_unused]] static bool registered = [] {
+	__builtin_cpu_init();
+	return bench::registerVariants<strlen_func>("strlen", {
+		{"host", strlen},
 #if defined(__x86_64__)
-BENCHMARK_TEMPLATE(bench_strlen, __mlibc_strlen_sse2)->Apply(custom_args);
-BENCHMARK_TEMPLATE(bench_strlen, __mlibc_strlen_avx2)->Apply(custom_args);
-#endif // defined(__x86_64__)
-#endif // !USE_HOST_LIBC && !USE_CROSS_LIBC
+		{"mlibc-sse2", __mlibc_strlen_sse2},
+		{"mlibc-avx2", __mlibc_strlen_avx2,
+			__builtin_cpu_supports("avx2") && __builtin_cpu_supports("bmi2")},
+#endif
+	}, run);
+}();
