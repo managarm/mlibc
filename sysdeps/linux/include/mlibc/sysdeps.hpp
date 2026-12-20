@@ -118,6 +118,8 @@ struct LinuxSysdepTags :
 	Peername,
 	GetHostname,
 	SetHostname,
+	GetDomainname,
+	SetDomainname,
 	Mkfifoat,
 	GetEntropy,
 	Mknodat,
