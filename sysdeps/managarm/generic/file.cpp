@@ -3106,6 +3106,9 @@ int Sysdeps<Sysconf>::operator()(int num, long *ret) {
 			// defer these to the generic implementation.
 			return EINVAL;
 		}
+		case _SC_CHILD_MAX:
+			*ret = -1;
+			return 0;
 		default: {
 			SignalGuard sguard;
 
