@@ -2950,12 +2950,85 @@ int Sysdeps<GetEntropy>::operator()(void *buffer, size_t length) {
 }
 
 int Sysdeps<GetHostname>::operator()(char *buffer, size_t bufsize) {
-	SignalGuard sguard;
-	mlibc::infoLogger() << "mlibc: gethostname always returns managarm" << frg::endlog;
-	char name[10] = "managarm\0";
-	if (bufsize < 10)
+	struct utsname buf;
+	if (int e = sysdep<Uname>(&buf); e)
+		return e;
+	size_t length = strlen(buf.nodename);
+	if (length >= bufsize)
 		return ENAMETOOLONG;
-	strncpy(buffer, name, 10);
+	memcpy(buffer, buf.nodename, length + 1);
+	return 0;
+}
+
+int Sysdeps<SetHostname>::operator()(const char *buffer, size_t bufsize) {
+	if (bufsize > sizeof(utsname::nodename) - 1)
+		return EINVAL;
+
+	SignalGuard sguard;
+
+	managarm::posix::SetHostnameRequest<SysdepsAllocator> req(getSysdepsAllocator());
+	req.set_name(frg::string<SysdepsAllocator>(getSysdepsAllocator(), buffer, bufsize));
+
+	auto [offer, send_req, send_tail, recv_resp] = exchangeMsgsSync(
+	    getPosixLane(),
+	    helix_ng::offer(
+	        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()), helix_ng::recvInline()
+	    )
+	);
+
+	HEL_CHECK(offer.error());
+	HEL_CHECK(send_req.error());
+	HEL_CHECK(send_tail.error());
+	HEL_CHECK(recv_resp.error());
+
+	managarm::posix::SetHostnameResponse<SysdepsAllocator> resp(getSysdepsAllocator());
+	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	if (resp.error() != managarm::posix::Errors::SUCCESS)
+		return resp.error() | toErrno;
+	return 0;
+}
+
+int Sysdeps<GetDomainname>::operator()(char *buffer, size_t bufsize) {
+	struct utsname buf;
+	if (int e = sysdep<Uname>(&buf); e)
+		return e;
+#if defined(_GNU_SOURCE)
+	const char *domainname = buf.domainname;
+#else
+	const char *domainname = buf.__domainname;
+#endif
+	size_t length = strlen(domainname);
+	if (length >= bufsize)
+		return EINVAL;
+	memcpy(buffer, domainname, length + 1);
+	return 0;
+}
+
+int Sysdeps<SetDomainname>::operator()(const char *buffer, size_t bufsize) {
+	if (bufsize > sizeof(utsname::nodename) - 1)
+		return EINVAL;
+
+	SignalGuard sguard;
+
+	managarm::posix::SetDomainnameRequest<SysdepsAllocator> req(getSysdepsAllocator());
+	req.set_name(frg::string<SysdepsAllocator>(getSysdepsAllocator(), buffer, bufsize));
+
+	auto [offer, send_req, send_tail, recv_resp] = exchangeMsgsSync(
+	    getPosixLane(),
+	    helix_ng::offer(
+	        helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()), helix_ng::recvInline()
+	    )
+	);
+
+	HEL_CHECK(offer.error());
+	HEL_CHECK(send_req.error());
+	HEL_CHECK(send_tail.error());
+	HEL_CHECK(recv_resp.error());
+
+	managarm::posix::SetDomainnameResponse<SysdepsAllocator> resp(getSysdepsAllocator());
+	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	if (resp.error() != managarm::posix::Errors::SUCCESS)
+		return resp.error() | toErrno;
 	return 0;
 }
 
