@@ -3006,19 +3006,57 @@ int Sysdeps<Uname>::operator()(struct utsname *buf) {
 	if (!buf)
 		return EFAULT;
 
-	mlibc::infoLogger() << "\e[31mmlibc: uname() returns static information\e[39m" << frg::endlog;
-	strcpy(buf->sysname, "Managarm");
-	strcpy(buf->nodename, "managarm");
-	strcpy(buf->release, "0.0.1-rolling");
-	strcpy(buf->version, "Managarm is not Managram");
-#if defined(__x86_64__)
-	strcpy(buf->machine, "x86_64");
-#elif defined(__aarch64__)
-	strcpy(buf->machine, "aarch64");
-#elif defined(__riscv)
-	strcpy(buf->machine, "riscv64");
+	SignalGuard sguard;
+
+	managarm::posix::UnameRequest<SysdepsAllocator> req(getSysdepsAllocator());
+
+	auto [offer, send_req, recv_resp] = exchangeMsgsSync(
+	    getPosixLane(),
+	    helix_ng::offer(
+	        helix_ng::want_lane,
+	        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
+	        helix_ng::recvInline()
+	    )
+	);
+
+	HEL_CHECK(offer.error());
+	auto conversation = offer.descriptor();
+	HEL_CHECK(send_req.error());
+	HEL_CHECK(recv_resp.error());
+
+	auto preamble = bragi::read_preamble(recv_resp);
+	__ensure(!preamble.error());
+
+	frg::vector<std::byte, SysdepsAllocator> tailBuffer{getSysdepsAllocator()};
+	tailBuffer.resize(preamble.tail_size());
+	auto [recv_tail] = exchangeMsgsSync(
+	    conversation.getHandle(), helix_ng::recvBuffer(tailBuffer.data(), tailBuffer.size())
+	);
+
+	HEL_CHECK(recv_tail.error());
+
+	auto resp = *bragi::parse_head_tail<managarm::posix::UnameResponse>(
+	    recv_resp, tailBuffer, getSysdepsAllocator()
+	);
+	recv_resp.reset();
+
+	if (resp.error() != managarm::posix::Errors::SUCCESS)
+		return resp.error() | toErrno;
+
+	auto copyField = [](char (&field)[sizeof(utsname::sysname)], const auto &str) {
+		size_t length = frg::min(str.size(), sizeof(field) - 1);
+		memcpy(field, str.data(), length);
+		field[length] = '\0';
+	};
+	copyField(buf->sysname, resp.sysname());
+	copyField(buf->nodename, resp.nodename());
+	copyField(buf->release, resp.release());
+	copyField(buf->version, resp.version());
+	copyField(buf->machine, resp.machine());
+#if defined(_GNU_SOURCE)
+	copyField(buf->domainname, resp.domainname());
 #else
-#error Unknown architecture
+	copyField(buf->__domainname, resp.domainname());
 #endif
 
 	return 0;
