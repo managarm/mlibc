@@ -1170,10 +1170,19 @@ int Sysdeps<MsgRecv>::operator()(int sockfd, struct msghdr *hdr, int flags, ssiz
 	req.set_size(hdr->msg_iov[0].iov_len);
 	req.set_addr_size(hdr->msg_namelen);
 	req.set_ctrl_size(hdr->msg_controllen);
+	req.set_cancellation_id(allocateCancellationId());
 
 	auto [offer, send_req, imbue_creds, recv_resp, recv_addr, recv_data, recv_ctrl] =
-	    exchangeMsgsSync(
+	    exchangeMsgsSyncCancelViaLane(
 	        handle,
+	        [&] {
+		        managarm::fs::CancelOperation<SysdepsAllocator> cancelReq(getSysdepsAllocator());
+		        cancelReq.set_cancellation_id(req.cancellation_id());
+		        return helix_ng::offer(
+		            helix_ng::sendBragiHeadOnly(cancelReq, getSysdepsAllocator()),
+		            helix_ng::imbueCredentials()
+		        );
+	        },
 	        helix_ng::offer(
 	            helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 	            helix_ng::imbueCredentials(),
