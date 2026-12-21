@@ -1113,13 +1113,23 @@ int Sysdeps<MsgSend>::operator()(int sockfd, const struct msghdr *hdr, int flags
 		}
 	}
 
-	auto [offer, send_head, send_tail, send_data, imbue_creds, send_addr, recv_resp] =
-	    exchangeMsgsSync(
+	req.set_cancellation_id(allocateCancellationId());
+
+	auto [offer, send_head, send_tail, imbue_creds, send_data, send_addr, recv_resp] =
+	    exchangeMsgsSyncCancelViaLane(
 	        handle,
+	        [&] {
+		        managarm::fs::CancelOperation<SysdepsAllocator> cancelReq(getSysdepsAllocator());
+		        cancelReq.set_cancellation_id(req.cancellation_id());
+		        return helix_ng::offer(
+		            helix_ng::sendBragiHeadOnly(cancelReq, getSysdepsAllocator()),
+		            helix_ng::imbueCredentials()
+		        );
+	        },
 	        helix_ng::offer(
 	            helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
-	            helix_ng::sendBufferSg(sglist.data(), hdr->msg_iovlen),
 	            helix_ng::imbueCredentials(),
+	            helix_ng::sendBufferSg(sglist.data(), hdr->msg_iovlen),
 	            helix_ng::sendBuffer(hdr->msg_name, hdr->msg_namelen),
 	            helix_ng::recvInline()
 	        )
@@ -1128,8 +1138,8 @@ int Sysdeps<MsgSend>::operator()(int sockfd, const struct msghdr *hdr, int flags
 	HEL_CHECK(offer.error());
 	HEL_CHECK(send_head.error());
 	HEL_CHECK(send_tail.error());
-	HEL_CHECK(send_data.error());
 	HEL_CHECK(imbue_creds.error());
+	HEL_CHECK(send_data.error());
 	HEL_CHECK(send_addr.error());
 	HEL_CHECK(recv_resp.error());
 
