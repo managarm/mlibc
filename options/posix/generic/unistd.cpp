@@ -1619,14 +1619,20 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid) {
 	return 0;
 }
 
-int getdomainname(char *, size_t) {
-	__ensure(!"Not implemented");
-	__builtin_unreachable();
+int getdomainname(char *buffer, size_t bufsize) {
+	if(auto e = mlibc::sysdep_or_enosys<GetDomainname>(buffer, bufsize); e) {
+		errno = e;
+		return -1;
+	}
+	return 0;
 }
 
-int setdomainname(const char *, size_t) {
-	__ensure(!"Not implemented");
-	__builtin_unreachable();
+int setdomainname(const char *buffer, size_t bufsize) {
+	if(auto e = mlibc::sysdep_or_enosys<SetDomainname>(buffer, bufsize); e) {
+		errno = e;
+		return -1;
+	}
+	return 0;
 }
 
 int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid) {

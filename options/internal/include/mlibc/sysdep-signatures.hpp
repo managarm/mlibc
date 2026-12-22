@@ -215,6 +215,8 @@ SYSDEP_FUNC(Sockname, int fd, struct sockaddr *addr_ptr, socklen_t max_addr_leng
 SYSDEP_FUNC(Peername, int fd, struct sockaddr *addr_ptr, socklen_t max_addr_length, socklen_t *actual_length);
 SYSDEP_FUNC(GetHostname, char *buffer, size_t bufsize);
 SYSDEP_FUNC(SetHostname, const char *buffer, size_t bufsize);
+SYSDEP_FUNC(GetDomainname, char *buffer, size_t bufsize);
+SYSDEP_FUNC(SetDomainname, const char *buffer, size_t bufsize);
 SYSDEP_FUNC(Mkfifoat, int dirfd, const char *path, mode_t mode);
 SYSDEP_FUNC(GetEntropy, void *buffer, size_t length);
 SYSDEP_FUNC(Mknodat, int dirfd, const char *path, int mode, int dev);

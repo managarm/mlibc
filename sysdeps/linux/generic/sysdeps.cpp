@@ -1693,6 +1693,32 @@ int Sysdeps<SetHostname>::operator()(const char *buffer, size_t bufsize) {
 	return 0;
 }
 
+int Sysdeps<GetDomainname>::operator()(char *buf, size_t bufsize) {
+	struct utsname uname_buf;
+	if (auto e = sysdep<Uname>(&uname_buf); e)
+		return e;
+
+#if defined(_GNU_SOURCE)
+	const char *domainname = uname_buf.domainname;
+#else
+	const char *domainname = uname_buf.__domainname;
+#endif
+	auto domain_len = strlen(domainname);
+	if (domain_len >= bufsize)
+		return EINVAL;
+
+	memcpy(buf, domainname, domain_len);
+	buf[domain_len] = '\0';
+	return 0;
+}
+
+int Sysdeps<SetDomainname>::operator()(const char *buffer, size_t bufsize) {
+	auto ret = do_syscall(SYS_setdomainname, buffer, bufsize);
+	if (int e = sc_error(ret); e)
+		return e;
+	return 0;
+}
+
 int Sysdeps<Mkfifoat>::operator()(int dirfd, const char *path, mode_t mode) {
 	return sysdep<Mknodat>(dirfd, path, mode | S_IFIFO, 0);
 }
