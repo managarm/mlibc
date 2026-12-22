@@ -314,6 +314,71 @@ int do_dup2(int fd, int flags, int newfd, bool fcntl_mode, int *outfd) {
 	return 0;
 }
 
+int getRecordLock(int fd, struct flock *lock) {
+	SignalGuard sguard;
+
+	managarm::posix::FdGetLockRequest<SysdepsAllocator> req(getSysdepsAllocator());
+	req.set_fd(fd);
+	req.set_type(lock->l_type);
+	req.set_whence(lock->l_whence);
+	req.set_start(lock->l_start);
+	req.set_length(lock->l_len);
+
+	auto [offer, send_req, recv_resp] = exchangeMsgsSync(
+	    getPosixLane(),
+	    helix_ng::offer(
+	        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()), helix_ng::recvInline()
+	    )
+	);
+	HEL_CHECK(offer.error());
+	HEL_CHECK(send_req.error());
+	HEL_CHECK(recv_resp.error());
+
+	managarm::posix::FdGetLockResponse<SysdepsAllocator> resp(getSysdepsAllocator());
+	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	if (resp.error() != managarm::posix::Errors::SUCCESS)
+		return resp.error() | toErrno;
+
+	lock->l_type = resp.type();
+	if (resp.type() != F_UNLCK) {
+		lock->l_whence = SEEK_SET;
+		lock->l_start = resp.start();
+		lock->l_len = resp.length();
+		lock->l_pid = resp.pid();
+	}
+	return 0;
+}
+
+int setRecordLock(int fd, const struct flock *lock, bool wait) {
+	SignalGuard sguard;
+	if (wait)
+		mlibc::thread_testcancel();
+
+	managarm::posix::FdSetLockRequest<SysdepsAllocator> req(getSysdepsAllocator());
+	req.set_fd(fd);
+	req.set_type(lock->l_type);
+	req.set_whence(lock->l_whence);
+	req.set_start(lock->l_start);
+	req.set_length(lock->l_len);
+	req.set_wait(wait);
+	req.set_cancellation_id(allocateCancellationId());
+
+	auto [offer, send_req, recv_resp] = exchangeMsgsSyncCancellable(
+	    getPosixLane(),
+	    req.cancellation_id(),
+	    helix_ng::offer(
+	        helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()), helix_ng::recvInline()
+	    )
+	);
+	HEL_CHECK(offer.error());
+	HEL_CHECK(send_req.error());
+	HEL_CHECK(recv_resp.error());
+
+	managarm::posix::FdSetLockResponse<SysdepsAllocator> resp(getSysdepsAllocator());
+	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	return resp.error() | toErrno;
+}
+
 } // namespace
 
 int Sysdeps<Fcntl>::operator()(int fd, int request, va_list args, int *result) {
@@ -459,17 +524,10 @@ int Sysdeps<Fcntl>::operator()(int fd, int request, va_list args, int *result) {
 
 		*result = 0;
 		return 0;
-	} else if (request == F_SETLK) {
-		mlibc::infoLogger() << "\e[31mmlibc: F_SETLK\e[39m" << frg::endlog;
-		return 0;
-	} else if (request == F_SETLKW) {
-		mlibc::infoLogger() << "\e[31mmlibc: F_SETLKW\e[39m" << frg::endlog;
-		return 0;
+	} else if (request == F_SETLK || request == F_SETLKW) {
+		return setRecordLock(fd, va_arg(args, struct flock *), request == F_SETLKW);
 	} else if (request == F_GETLK) {
-		struct flock *lock = va_arg(args, struct flock *);
-		lock->l_type = F_UNLCK;
-		mlibc::infoLogger() << "\e[31mmlibc: F_GETLK is stubbed!\e[39m" << frg::endlog;
-		return 0;
+		return getRecordLock(fd, va_arg(args, struct flock *));
 	} else if (request == F_OFD_SETLK) {
 		mlibc::infoLogger() << "\e[31mmlibc: F_OFD_SETLK\e[39m" << frg::endlog;
 		return 0;
