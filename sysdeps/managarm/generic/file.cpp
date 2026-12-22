@@ -314,8 +314,10 @@ int do_dup2(int fd, int flags, int newfd, bool fcntl_mode, int *outfd) {
 	return 0;
 }
 
-int getRecordLock(int fd, struct flock *lock) {
+int getRecordLock(int fd, managarm::posix::LockOwner owner, struct flock *lock) {
 	SignalGuard sguard;
+	if (owner == managarm::posix::LockOwner::FILE_DESCRIPTION && lock->l_pid)
+		return EINVAL;
 
 	managarm::posix::FdGetLockRequest<SysdepsAllocator> req(getSysdepsAllocator());
 	req.set_fd(fd);
@@ -323,6 +325,7 @@ int getRecordLock(int fd, struct flock *lock) {
 	req.set_whence(lock->l_whence);
 	req.set_start(lock->l_start);
 	req.set_length(lock->l_len);
+	req.set_owner(owner);
 
 	auto [offer, send_req, recv_resp] = exchangeMsgsSync(
 	    getPosixLane(),
@@ -349,8 +352,10 @@ int getRecordLock(int fd, struct flock *lock) {
 	return 0;
 }
 
-int setRecordLock(int fd, const struct flock *lock, bool wait) {
+int setRecordLock(int fd, managarm::posix::LockOwner owner, const struct flock *lock, bool wait) {
 	SignalGuard sguard;
+	if (owner == managarm::posix::LockOwner::FILE_DESCRIPTION && lock->l_pid)
+		return EINVAL;
 	if (wait)
 		mlibc::thread_testcancel();
 
@@ -360,6 +365,7 @@ int setRecordLock(int fd, const struct flock *lock, bool wait) {
 	req.set_whence(lock->l_whence);
 	req.set_start(lock->l_start);
 	req.set_length(lock->l_len);
+	req.set_owner(owner);
 	req.set_wait(wait);
 	req.set_cancellation_id(allocateCancellationId());
 
@@ -525,20 +531,27 @@ int Sysdeps<Fcntl>::operator()(int fd, int request, va_list args, int *result) {
 		*result = 0;
 		return 0;
 	} else if (request == F_SETLK || request == F_SETLKW) {
-		return setRecordLock(fd, va_arg(args, struct flock *), request == F_SETLKW);
+		return setRecordLock(
+		    fd,
+		    managarm::posix::LockOwner::FILE_TABLE,
+		    va_arg(args, struct flock *),
+		    request == F_SETLKW
+		);
 	} else if (request == F_GETLK) {
-		return getRecordLock(fd, va_arg(args, struct flock *));
-	} else if (request == F_OFD_SETLK) {
-		mlibc::infoLogger() << "\e[31mmlibc: F_OFD_SETLK\e[39m" << frg::endlog;
-		return 0;
-	} else if (request == F_OFD_SETLKW) {
-		mlibc::infoLogger() << "\e[31mmlibc: F_OFD_SETLKW\e[39m" << frg::endlog;
-		return 0;
+		return getRecordLock(
+		    fd, managarm::posix::LockOwner::FILE_TABLE, va_arg(args, struct flock *)
+		);
+	} else if (request == F_OFD_SETLK || request == F_OFD_SETLKW) {
+		return setRecordLock(
+		    fd,
+		    managarm::posix::LockOwner::FILE_DESCRIPTION,
+		    va_arg(args, struct flock *),
+		    request == F_OFD_SETLKW
+		);
 	} else if (request == F_OFD_GETLK) {
-		struct flock *lock = va_arg(args, struct flock *);
-		lock->l_type = F_UNLCK;
-		mlibc::infoLogger() << "\e[31mmlibc: F_OFD_GETLK is stubbed!\e[39m" << frg::endlog;
-		return 0;
+		return getRecordLock(
+		    fd, managarm::posix::LockOwner::FILE_DESCRIPTION, va_arg(args, struct flock *)
+		);
 	} else if (request == F_ADD_SEALS) {
 		auto seals = va_arg(args, int);
 		auto handle = getHandleForFd(fd);
