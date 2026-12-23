@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -471,6 +472,51 @@ static void test_setpgroup(const char *exec_path) {
 	assert(ret == 0);
 }
 
+static int count_open_fds(void) {
+	int count = 0;
+	for (int fd = 0; fd < 256; fd++) {
+		if (fcntl(fd, F_GETFD) != -1)
+			count++;
+	}
+	return count;
+}
+
+static void test_fork_failure(void) {
+#ifdef RLIMIT_NPROC
+	pid_t pid = fork();
+	assert(pid >= 0);
+
+	if (!pid) {
+		struct rlimit lim = {0, 0};
+		if (setrlimit(RLIMIT_NPROC, &lim))
+			_exit(0);
+
+		// privileged processes are not subject to RLIMIT_NPROC
+		pid_t probe = fork();
+		if (probe == 0)
+			_exit(0);
+		if (probe > 0) {
+			waitpid(probe, NULL, 0);
+			_exit(0);
+		}
+
+		char *argv[] = {"true", NULL};
+		int open_fds = count_open_fds();
+		int ret = posix_spawn(&pid, "/bin/true", NULL, NULL, argv, environ);
+		if (ret != EAGAIN)
+			_exit(1);
+		_exit(count_open_fds() == open_fds ? 0 : 2);
+	}
+
+	int status;
+	pid_t wait_ret = waitpid(pid, &status, 0);
+	assert(wait_ret == pid);
+	assert(WIFEXITED(status));
+	int exit_status = WEXITSTATUS(status);
+	assert(exit_status == 0);
+#endif
+}
+
 int main(int argc, char *argv[]) {
 	if (argc > 1) {
 		if (strcmp(argv[1], "child_file_actions") == 0) {
@@ -495,5 +541,6 @@ int main(int argc, char *argv[]) {
 	test_chdir(argv[0]);
 	test_fchdir(argv[0]);
 	test_setpgroup(argv[0]);
+	test_fork_failure();
 	return 0;
 }
