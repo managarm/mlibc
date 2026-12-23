@@ -177,6 +177,8 @@ inline int operator|(managarm::posix::Errors e, ToErrno) {
 			return ENODEV;
 		case managarm::posix::Errors::READONLY_FILESYSTEM:
 			return EROFS;
+		case managarm::posix::Errors::VALUE_OVERFLOW:
+			return EOVERFLOW;
 	}
 
 	mlibc::panicLogger() << "unhandled managarm::posix::Errors " << static_cast<int32_t>(e)
