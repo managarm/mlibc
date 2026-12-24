@@ -278,11 +278,20 @@ int thread_mutex_destroy(struct __mlibc_mutex *mutex) {
 int thread_mutex_timedlock(struct __mlibc_mutex *mutex, const struct timespec *__restrict abstime, clockid_t clockid) {
 	unsigned int this_tid = mlibc::this_tid();
 	unsigned int expected = 0;
+	// thread_mutex_unlock() only wakes a single waiter. Once we have waited, there may be others
+	// that still sleep, so we need to take the mutex with the waiters flag set.
+	unsigned int waited = 0;
 	while(true) {
 		if(!expected) {
 			// Try to take the mutex here.
-			if(__atomic_compare_exchange_n(&mutex->__mlibc_state,
-					&expected, this_tid | __mlibc_mutex::mutex_waiters_bit, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+			if (__atomic_compare_exchange_n(
+			        &mutex->__mlibc_state,
+			        &expected,
+			        this_tid | waited,
+			        false,
+			        __ATOMIC_ACQUIRE,
+			        __ATOMIC_ACQUIRE
+			    )) {
 				__ensure(!mutex->__mlibc_recursion);
 				mutex->__mlibc_recursion = 1;
 				return 0;
@@ -327,6 +336,7 @@ int thread_mutex_timedlock(struct __mlibc_mutex *mutex, const struct timespec *_
 
 				// Opportunistically try to take the lock after we wake up.
 				expected = 0;
+				waited = __mlibc_mutex::mutex_waiters_bit;
 			}else{
 				// Otherwise we have to set the waiters flag first.
 				unsigned int desired = expected | __mlibc_mutex::mutex_waiters_bit;
@@ -396,9 +406,9 @@ int thread_mutex_unlock(struct __mlibc_mutex *mutex) {
 	// may have been destroyed by another thread.
 
 	if(state & __mlibc_mutex::mutex_waiters_bit) {
-		// Wake the futex if there were waiters. Since the mutex might not exist at this location
+		// Wake one thread if there were waiters. Since the mutex might not exist at this location
 		// anymore, we must conservatively ignore EACCES and EINVAL which may occur as a result.
-		int e = mlibc::sysdep<FutexWake>((int *)&mutex->__mlibc_state, true);
+		int e = mlibc::sysdep<FutexWake>((int *)&mutex->__mlibc_state, false);
 		__ensure(e >= 0 || e == EACCES || e == EINVAL);
 	}
 
