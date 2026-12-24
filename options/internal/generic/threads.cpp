@@ -202,6 +202,8 @@ __attribute__ ((__noreturn__)) void thread_exit(thread_exit_return ret_val) {
 		mlibc::do_exit();
 
 	__atomic_fetch_or(&self->cancelBits, tcbExitingBit, __ATOMIC_RELAXED);
+	// Cancellation points below (e.g., waiting for a lock) must not abort the exit half-way.
+	__atomic_fetch_and(&self->cancelBits, ~(tcbCancelEnableBit | tcbCancelAsyncBit), __ATOMIC_RELAXED);
 
 	run_thread_local_destructors();
 
