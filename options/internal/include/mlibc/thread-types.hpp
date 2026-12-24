@@ -116,6 +116,9 @@ struct __mlibc_cond {
 		return std::launder(reinterpret_cast<__mlibc_cond *>(cond));
 	}
 
+	static constexpr __mlibc_uint32 seq_waiters_bit = 1;
+	static constexpr __mlibc_uint32 seq_increment = 2;
+
 	std::atomic<__mlibc_uint32> __mlibc_seq = 0;
 	__mlibc_uint32 __mlibc_flags = __MLIBC_THREAD_PROCESS_PRIVATE;
 	clockid_t __mlibc_clock = CLOCK_REALTIME;

@@ -445,7 +445,12 @@ int thread_cond_destroy(struct __mlibc_cond *) {
 }
 
 int thread_cond_signal(struct __mlibc_cond *cond) {
-	cond->__mlibc_seq.fetch_add(1, std::memory_order_release);
+	// Skip the syscall if nobody waits since waiters set the bit while they hold the mutex.
+	if (!(cond->__mlibc_seq.load(std::memory_order_acquire) & __mlibc_cond::seq_waiters_bit))
+		return 0;
+
+	// Keep the bit because there may be other waiters.
+	cond->__mlibc_seq.fetch_add(__mlibc_cond::seq_increment, std::memory_order_release);
 	if(int e = mlibc::sysdep<FutexWake>((int *)&cond->__mlibc_seq, false); e)
 		__ensure(!"sys_futex_wake() failed");
 
@@ -453,7 +458,18 @@ int thread_cond_signal(struct __mlibc_cond *cond) {
 }
 
 int thread_cond_broadcast(struct __mlibc_cond *cond) {
-	cond->__mlibc_seq.fetch_add(1, std::memory_order_release);
+	auto seq = cond->__mlibc_seq.load(std::memory_order_acquire);
+	do {
+		if (!(seq & __mlibc_cond::seq_waiters_bit))
+			return 0;
+		// Clear the bit since this wakes all waiters.
+	} while (!cond->__mlibc_seq.compare_exchange_weak(
+	    seq,
+	    (seq & ~__mlibc_cond::seq_waiters_bit) + __mlibc_cond::seq_increment,
+	    std::memory_order_release,
+	    std::memory_order_acquire
+	));
+
 	if(int e = mlibc::sysdep<FutexWake>((int *)&cond->__mlibc_seq, true); e)
 		__ensure(!"sys_futex_wake() failed");
 
@@ -468,7 +484,8 @@ int thread_cond_timedwait(struct __mlibc_cond *__restrict cond, __mlibc_mutex *_
 	if (abstime && (abstime->tv_nsec < 0 || abstime->tv_nsec >= nanos_per_second))
 		return EINVAL;
 
-	auto seq = cond->__mlibc_seq.load(std::memory_order_acquire);
+	auto seq = cond->__mlibc_seq.fetch_or(__mlibc_cond::seq_waiters_bit, std::memory_order_acq_rel)
+	           | __mlibc_cond::seq_waiters_bit;
 
 	// TODO: handle locking errors and cancellation properly.
 	while (true) {
@@ -509,10 +526,10 @@ int thread_cond_timedwait(struct __mlibc_cond *__restrict cond, __mlibc_mutex *_
 		//   4. e == ETIMEDOUT: this should only happen if abstime is set.
 		if (e == 0) {
 			auto cur_seq = cond->__mlibc_seq.load(std::memory_order_acquire);
-			if (cur_seq > seq)
+			if (cur_seq != seq)
 				return 0;
 		} else if (e == EAGAIN) {
-			__ensure(cond->__mlibc_seq.load(std::memory_order_acquire) > seq);
+			__ensure(cond->__mlibc_seq.load(std::memory_order_acquire) != seq);
 			return 0;
 		} else if (e == EINTR) {
 			mlibc::thread_testcancel();
