@@ -155,6 +155,8 @@ struct __mlibc_barrier {
 		return std::launder(reinterpret_cast<__mlibc_barrier *>(barrier));
 	}
 
+	static constexpr unsigned int inside_destroying_bit = static_cast<__mlibc_uint32>(1) << 31;
+
 	std::atomic<unsigned int> __mlibc_waiting = 0;
 	std::atomic<unsigned int> __mlibc_inside = 0;
 	unsigned int __mlibc_count;
