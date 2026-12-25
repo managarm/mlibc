@@ -45,7 +45,14 @@ int Sysdeps<FutexWait>::operator()(int *pointer, int expected, const struct time
 		uint64_t tick;
 		HEL_CHECK(helGetClock(&tick));
 
-		err = helFutexWait(pointer, expected, tick + time->tv_nsec + time->tv_sec * 1000000000);
+		// Timeouts that do not fit into the deadline are infinite for all practical purposes.
+		int64_t deadline;
+		if (__builtin_mul_overflow(time->tv_sec, 1000000000, &deadline)
+		    || __builtin_add_overflow(deadline, time->tv_nsec, &deadline)
+		    || __builtin_add_overflow(deadline, tick, &deadline))
+			deadline = -1;
+
+		err = helFutexWait(pointer, expected, deadline);
 	} else {
 		err = helFutexWait(pointer, expected, -1);
 	}
