@@ -83,10 +83,9 @@ char *getenv(const char *__name);
 __attribute__((__noreturn__)) void quick_exit(int __status);
 int system(const char *__string);
 
-/* GLIBC extension. */
-#if defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN >= 500 && __MLIBC_XOPEN < 700)
+#if defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN_EXTENDED && __MLIBC_XOPEN < 700)
 char *mktemp(char *__pattern);
-#endif /* defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN >= 500 && __MLIBC_XOPEN < 700) */
+#endif /* defined(_DEFAULT_SOURCE) || (__MLIBC_XOPEN_EXTENDED && __MLIBC_XOPEN < 700) */
 
 /* [7.22.5] Searching and sorting utilities */
 
