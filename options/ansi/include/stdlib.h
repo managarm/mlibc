@@ -70,7 +70,9 @@ void free(void *__pointer);
 void *malloc(size_t __size);
 void *realloc(void *__pointer, size_t __size);
 
+#if defined(__MLIBC_XOPEN2K)
 int posix_memalign(void **__out, size_t __alignment, size_t __size);
+#endif /* defined(__MLIBC_XOPEN2K) */
 
 /* [7.22.4] Communication with the environment */
 

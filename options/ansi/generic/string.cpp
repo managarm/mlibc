@@ -611,7 +611,7 @@ extern "C" char *__gnu_strerror_r(int e, char *buffer, size_t bufsz) {
 
 // POSIX extensions.
 
-int strerror_r(int e, char *buffer, size_t bufsz) {
+extern "C" int strerror_r(int e, char *buffer, size_t bufsz) {
 	auto s = strerror(e);
 	// POSIX: implementations are encouraged to null terminate strerrbuf when failing with
 	// [ERANGE] for any size other than bufsz of zero
