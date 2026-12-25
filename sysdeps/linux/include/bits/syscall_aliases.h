@@ -254,6 +254,9 @@
 #ifdef	__NR_fchownat
 #	define SYS_fchownat __NR_fchownat
 #endif
+#ifdef	__NR_fchroot
+#	define SYS_fchroot __NR_fchroot
+#endif
 #ifdef	__NR_fcntl
 #	define SYS_fcntl __NR_fcntl
 #endif
@@ -265,6 +268,12 @@
 #endif
 #ifdef	__NR_fgetxattr
 #	define SYS_fgetxattr __NR_fgetxattr
+#endif
+#ifdef	__NR_file_getattr
+#	define SYS_file_getattr __NR_file_getattr
+#endif
+#ifdef	__NR_file_setattr
+#	define SYS_file_setattr __NR_file_setattr
 #endif
 #ifdef	__NR_finit_module
 #	define SYS_finit_module __NR_finit_module
@@ -596,6 +605,9 @@
 #ifdef	__NR_listmount
 #	define SYS_listmount __NR_listmount
 #endif
+#ifdef	__NR_listns
+#	define SYS_listns __NR_listns
+#endif
 #ifdef	__NR_listxattr
 #	define SYS_listxattr __NR_listxattr
 #endif
@@ -808,6 +820,9 @@
 #endif
 #ifdef	__NR_open_tree
 #	define SYS_open_tree __NR_open_tree
+#endif
+#ifdef	__NR_open_tree_attr
+#	define SYS_open_tree_attr __NR_open_tree_attr
 #endif
 #ifdef	__NR_openat
 #	define SYS_openat __NR_openat
@@ -1331,6 +1346,9 @@
 #ifdef	__NR_rseq
 #	define SYS_rseq __NR_rseq
 #endif
+#ifdef	__NR_rseq_slice_yield
+#	define SYS_rseq_slice_yield __NR_rseq_slice_yield
+#endif
 #ifdef	__NR_rt_sigaction
 #	define SYS_rt_sigaction __NR_rt_sigaction
 #endif
@@ -1795,6 +1813,9 @@
 #endif
 #ifdef	__NR_unshare
 #	define SYS_unshare __NR_unshare
+#endif
+#ifdef	__NR_uprobe
+#	define SYS_uprobe __NR_uprobe
 #endif
 #ifdef	__NR_uretprobe
 #	define SYS_uretprobe __NR_uretprobe

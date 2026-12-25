@@ -89,6 +89,30 @@
 #define DWARF_REG_RETURN_ADDRESS 8
 #define DWARF_REG_EFLAGS 9
 
+#elif defined(__sh__)
+
+#define DWARF_REG_R0  0
+#define DWARF_REG_R1  1
+#define DWARF_REG_R2  2
+#define DWARF_REG_R3  3
+#define DWARF_REG_R4  4
+#define DWARF_REG_R5  5
+#define DWARF_REG_R6  6
+#define DWARF_REG_R7  7
+#define DWARF_REG_R8  8
+#define DWARF_REG_R9  9
+#define DWARF_REG_R10 10
+#define DWARF_REG_R11 11
+#define DWARF_REG_R12 12
+#define DWARF_REG_R13 13
+#define DWARF_REG_R14 14
+#define DWARF_REG_R15 15
+#define DWARF_REG_PC  16
+#define DWARF_REG_PR  17
+#define DWARF_REG_GBR 19
+#define DWARF_REG_MACH 20
+#define DWARF_REG_MACL 21
+
 #endif
 
 #if defined(__ASSEMBLER__)
