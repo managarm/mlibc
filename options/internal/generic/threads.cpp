@@ -136,8 +136,8 @@ int thread_create(struct __mlibc_thread_data **__restrict thread, const struct _
 	new_tcb->returnValueType = (returns_int) ? TcbThreadReturnValue::Integer : TcbThreadReturnValue::Pointer;
 	new_tcb->isJoinable = (attr.__detachstate == __MLIBC_THREAD_CREATE_JOINABLE);
 	__atomic_store_n(&new_tcb->cancelBits, 0, __ATOMIC_RELAXED);
-	sysdep_or_panic<Clone>(mlibc::tcb_to_tp(new_tcb), &tid, stack);
 	*thread = reinterpret_cast<struct __mlibc_thread_data *>(new_tcb);
+	sysdep_or_panic<Clone>(mlibc::tcb_to_tp(new_tcb), &tid, stack);
 
 	__atomic_store_n(&new_tcb->tid, tid, __ATOMIC_RELAXED);
 	mlibc::sysdep<FutexWake>(&new_tcb->tid, true);
@@ -202,6 +202,8 @@ __attribute__ ((__noreturn__)) void thread_exit(thread_exit_return ret_val) {
 		mlibc::do_exit();
 
 	__atomic_fetch_or(&self->cancelBits, tcbExitingBit, __ATOMIC_RELAXED);
+	// Cancellation points below (e.g., waiting for a lock) must not abort the exit half-way.
+	__atomic_fetch_and(&self->cancelBits, ~(tcbCancelEnableBit | tcbCancelAsyncBit), __ATOMIC_RELAXED);
 
 	run_thread_local_destructors();
 
@@ -276,11 +278,20 @@ int thread_mutex_destroy(struct __mlibc_mutex *mutex) {
 int thread_mutex_timedlock(struct __mlibc_mutex *mutex, const struct timespec *__restrict abstime, clockid_t clockid) {
 	unsigned int this_tid = mlibc::this_tid();
 	unsigned int expected = 0;
+	// thread_mutex_unlock() only wakes a single waiter. Once we have waited, there may be others
+	// that still sleep, so we need to take the mutex with the waiters flag set.
+	unsigned int waited = 0;
 	while(true) {
 		if(!expected) {
 			// Try to take the mutex here.
-			if(__atomic_compare_exchange_n(&mutex->__mlibc_state,
-					&expected, this_tid | __mlibc_mutex::mutex_waiters_bit, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+			if (__atomic_compare_exchange_n(
+			        &mutex->__mlibc_state,
+			        &expected,
+			        this_tid | waited,
+			        false,
+			        __ATOMIC_ACQUIRE,
+			        __ATOMIC_ACQUIRE
+			    )) {
 				__ensure(!mutex->__mlibc_recursion);
 				mutex->__mlibc_recursion = 1;
 				return 0;
@@ -325,6 +336,7 @@ int thread_mutex_timedlock(struct __mlibc_mutex *mutex, const struct timespec *_
 
 				// Opportunistically try to take the lock after we wake up.
 				expected = 0;
+				waited = __mlibc_mutex::mutex_waiters_bit;
 			}else{
 				// Otherwise we have to set the waiters flag first.
 				unsigned int desired = expected | __mlibc_mutex::mutex_waiters_bit;
@@ -394,9 +406,9 @@ int thread_mutex_unlock(struct __mlibc_mutex *mutex) {
 	// may have been destroyed by another thread.
 
 	if(state & __mlibc_mutex::mutex_waiters_bit) {
-		// Wake the futex if there were waiters. Since the mutex might not exist at this location
+		// Wake one thread if there were waiters. Since the mutex might not exist at this location
 		// anymore, we must conservatively ignore EACCES and EINVAL which may occur as a result.
-		int e = mlibc::sysdep<FutexWake>((int *)&mutex->__mlibc_state, true);
+		int e = mlibc::sysdep<FutexWake>((int *)&mutex->__mlibc_state, false);
 		__ensure(e >= 0 || e == EACCES || e == EINVAL);
 	}
 
@@ -433,7 +445,12 @@ int thread_cond_destroy(struct __mlibc_cond *) {
 }
 
 int thread_cond_signal(struct __mlibc_cond *cond) {
-	cond->__mlibc_seq.fetch_add(1, std::memory_order_release);
+	// Skip the syscall if nobody waits since waiters set the bit while they hold the mutex.
+	if (!(cond->__mlibc_seq.load(std::memory_order_acquire) & __mlibc_cond::seq_waiters_bit))
+		return 0;
+
+	// Keep the bit because there may be other waiters.
+	cond->__mlibc_seq.fetch_add(__mlibc_cond::seq_increment, std::memory_order_release);
 	if(int e = mlibc::sysdep<FutexWake>((int *)&cond->__mlibc_seq, false); e)
 		__ensure(!"sys_futex_wake() failed");
 
@@ -441,7 +458,18 @@ int thread_cond_signal(struct __mlibc_cond *cond) {
 }
 
 int thread_cond_broadcast(struct __mlibc_cond *cond) {
-	cond->__mlibc_seq.fetch_add(1, std::memory_order_release);
+	auto seq = cond->__mlibc_seq.load(std::memory_order_acquire);
+	do {
+		if (!(seq & __mlibc_cond::seq_waiters_bit))
+			return 0;
+		// Clear the bit since this wakes all waiters.
+	} while (!cond->__mlibc_seq.compare_exchange_weak(
+	    seq,
+	    (seq & ~__mlibc_cond::seq_waiters_bit) + __mlibc_cond::seq_increment,
+	    std::memory_order_release,
+	    std::memory_order_acquire
+	));
+
 	if(int e = mlibc::sysdep<FutexWake>((int *)&cond->__mlibc_seq, true); e)
 		__ensure(!"sys_futex_wake() failed");
 
@@ -456,7 +484,8 @@ int thread_cond_timedwait(struct __mlibc_cond *__restrict cond, __mlibc_mutex *_
 	if (abstime && (abstime->tv_nsec < 0 || abstime->tv_nsec >= nanos_per_second))
 		return EINVAL;
 
-	auto seq = cond->__mlibc_seq.load(std::memory_order_acquire);
+	auto seq = cond->__mlibc_seq.fetch_or(__mlibc_cond::seq_waiters_bit, std::memory_order_acq_rel)
+	           | __mlibc_cond::seq_waiters_bit;
 
 	// TODO: handle locking errors and cancellation properly.
 	while (true) {
@@ -497,10 +526,10 @@ int thread_cond_timedwait(struct __mlibc_cond *__restrict cond, __mlibc_mutex *_
 		//   4. e == ETIMEDOUT: this should only happen if abstime is set.
 		if (e == 0) {
 			auto cur_seq = cond->__mlibc_seq.load(std::memory_order_acquire);
-			if (cur_seq > seq)
+			if (cur_seq != seq)
 				return 0;
 		} else if (e == EAGAIN) {
-			__ensure(cond->__mlibc_seq.load(std::memory_order_acquire) > seq);
+			__ensure(cond->__mlibc_seq.load(std::memory_order_acquire) != seq);
 			return 0;
 		} else if (e == EINTR) {
 			mlibc::thread_testcancel();
