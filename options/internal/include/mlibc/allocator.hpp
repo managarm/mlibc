@@ -11,6 +11,11 @@
 
 struct VirtualAllocator {
 public:
+#if defined(__powerpc__) && !defined(__powerpc64__)
+	static constexpr size_t sb_size = 1 << 14;
+	static constexpr size_t slabsize = 1 << 14;
+	static constexpr int num_buckets = 10;
+#endif
 	uintptr_t map(size_t length);
 
 	void unmap(uintptr_t address, size_t length);
@@ -28,6 +33,10 @@ LdsoAllocator &getLdsoAllocator();
 
 // map()/unmap() shared by the sharded-slab policies below.
 struct ShardedSlabBasePolicy {
+#if defined(__powerpc__) && !defined(__powerpc64__)
+	static constexpr size_t chunk_boundary = 1 << 14;
+	static constexpr int num_buckets = 10;
+#endif
 	void *map(size_t size);
 	void unmap(void *ptr, size_t size);
 };
