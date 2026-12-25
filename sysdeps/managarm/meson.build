@@ -127,6 +127,7 @@ libc_sources += files(
 	'generic/capability.cpp',
 	'generic/drm.cpp',
 	'generic/drm-virtgpu.cpp',
+	'generic/drm-xe.cpp',
 	'generic/ensure.cpp',
 	'generic/entry.cpp',
 	'generic/file.cpp',
