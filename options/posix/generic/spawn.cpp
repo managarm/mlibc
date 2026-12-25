@@ -269,13 +269,15 @@ int posix_spawn_impl(pid_t *__restrict res, const char *__restrict path,
 		ec = errno;
 		goto fail;
 	}
-	// TODO: do not leak fds on fork() failure
 
 	/* Mlibc change: We use fork + execve, as clone is not implemented.
 	 * This yields the same result in the end. */
 	//pid = clone(child, stack + sizeof stack, CLONE_VM | CLONE_VFORK | SIGCHLD, &args);
-	if(ec = mlibc::sysdep_or_enosys<Fork>(&pid); ec)
+	if(ec = mlibc::sysdep_or_enosys<Fork>(&pid); ec) {
+		close(args.p[0]);
+		close(args.p[1]);
 		goto fail;
+	}
 
 	if(!pid) {
 		auto self = mlibc::get_current_tcb();
