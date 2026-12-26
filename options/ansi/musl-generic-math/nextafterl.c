@@ -21,16 +21,29 @@ long double nextafterl(long double x, long double y)
 		ux.i.se = uy.i.se & 0x8000;
 	} else if ((x < y) == !(ux.i.se & 0x8000)) {
 		ux.i.m++;
+#if LDBL_MIN_EXP == -16382
+		/* On m68k, exponent 0 is a binade of its own that also holds
+		 * normal numbers, so only a mantissa carry changes the exponent. */
+		if (ux.i.m == 0) {
+#else
 		if (ux.i.m << 1 == 0) {
+#endif
 			ux.i.m = 1ULL << 63;
 			ux.i.se++;
 		}
 	} else {
+#if LDBL_MIN_EXP == -16382
+		if (ux.i.m << 1 == 0 && (ux.i.se & 0x7fff)) {
+			ux.i.se--;
+			ux.i.m = 0;
+		}
+#else
 		if (ux.i.m << 1 == 0) {
 			ux.i.se--;
-			if (ux.i.se)
+			if (ux.i.se & 0x7fff)
 				ux.i.m = 0;
 		}
+#endif
 		ux.i.m--;
 	}
 	/* raise overflow if ux is infinite and x is finite */
