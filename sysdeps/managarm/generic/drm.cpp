@@ -1251,6 +1251,8 @@ int ioctl_drm(
 
 			managarm::fs::DrmIoctlAtomicReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
 
 			*result = 0;
 			return 0;
