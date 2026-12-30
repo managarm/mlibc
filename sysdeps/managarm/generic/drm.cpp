@@ -649,7 +649,8 @@ int ioctl_drm(
 
 			managarm::fs::DrmIoctlCreateDumbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
-			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
 
 			param->handle = resp.handle();
 			param->pitch = resp.pitch();
@@ -734,8 +735,9 @@ int ioctl_drm(
 		case DRM_IOCTL_MODE_ADDFB2: {
 			auto param = reinterpret_cast<drm_mode_fb_cmd2 *>(arg);
 
-			__ensure(!param->flags || param->flags == DRM_MODE_FB_MODIFIERS);
-			__ensure(!param->offsets[0]);
+			// TODO: Support offsets.
+			if (param->flags & ~DRM_MODE_FB_MODIFIERS || param->offsets[0])
+				return EINVAL;
 
 			managarm::fs::DrmIoctlAddFbRequest<SysdepsAllocator> req(getSysdepsAllocator());
 			req.set_width(param->width);
@@ -981,7 +983,8 @@ int ioctl_drm(
 
 			managarm::fs::DrmIoctlPageFlipReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
-			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
 
 			*result = 0;
 			return 0;
@@ -1248,6 +1251,8 @@ int ioctl_drm(
 
 			managarm::fs::DrmIoctlAtomicReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
 
 			*result = 0;
 			return 0;

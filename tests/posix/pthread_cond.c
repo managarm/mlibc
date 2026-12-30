@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <unistd.h>
 
 _Atomic int waiting, should_exit;
@@ -71,6 +72,30 @@ static void test_timedwait_timedout() {
 	pthread_mutex_unlock(&mtx);
 }
 
+static void *signal_later(void *arg) {
+	(void)arg;
+	usleep(100000); // 100ms
+	pthread_mutex_lock(&mtx);
+	should_exit = 1;
+	pthread_cond_signal(&cond);
+	pthread_mutex_unlock(&mtx);
+	return NULL;
+}
+
+// Some programs wait until UINT64_MAX ns to wait forever.
+static void test_timedwait_forever() {
+	struct timespec forever = {.tv_sec = UINT64_MAX / 1000000000, .tv_nsec = UINT64_MAX % 1000000000};
+
+	pthread_mutex_lock(&mtx);
+	should_exit = 0;
+	pthread_t thread;
+	pthread_create(&thread, NULL, &signal_later, NULL);
+	while (!should_exit)
+		assert(!pthread_cond_timedwait(&cond, &mtx, &forever));
+	pthread_mutex_unlock(&mtx);
+	pthread_join(thread, NULL);
+}
+
 static void test_attr() {
 	pthread_condattr_t attr;
 	pthread_condattr_init(&attr);
@@ -103,6 +128,7 @@ int main() {
 	test_attr();
 	test_broadcast_wakes_all();
 	test_timedwait_timedout();
+	test_timedwait_forever();
 
 	return 0;
 }
