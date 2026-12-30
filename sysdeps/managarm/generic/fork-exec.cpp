@@ -20,6 +20,7 @@
 #include <sys/times.h>
 
 #include <bits/ensure.h>
+#include <frg/safe_int.hpp>
 #include <mlibc/all-sysdeps.hpp>
 #include <mlibc/allocator.hpp>
 #include <mlibc/debug.hpp>
@@ -165,7 +166,6 @@ void Sysdeps<Yield>::operator()() {
 
 int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	SignalGuard sguard;
-	// TODO: this only handles cancellations up to this point; the syscall does not get cancelled
 	mlibc::thread_testcancel();
 
 	if (clockid != CLOCK_REALTIME && clockid != CLOCK_TAI && clockid != CLOCK_MONOTONIC)
@@ -178,15 +178,37 @@ int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	uint64_t now;
 	HEL_CHECK(helGetClock(&now));
 
+	constexpr uint64_t nanosPerSecond = 1'000'000'000;
+	uint64_t deadline;
+	if (!frg::checked_mul(uint64_t(*secs), nanosPerSecond, deadline)
+	    || !frg::checked_add(deadline, uint64_t(*nanos), deadline)
+	    || !frg::checked_add(deadline, now, deadline))
+		deadline = UINT64_MAX;
+
 	HelSqAwaitClock sqData{};
-	sqData.counter = now + uint64_t(*secs) * 1000000000 + uint64_t(*nanos);
+	sqData.counter = deadline;
+	sqData.cancellationTag = allocateCancellationId();
 	frg::array<frg::span<const std::byte>, 1> segments{
 	    frg::span<const std::byte>{reinterpret_cast<const std::byte *>(&sqData), sizeof(sqData)}
 	};
 	globalQueue.pushSq(kHelSubmitAwaitClock, 0, segments);
 
-	auto element = globalQueue.dequeueSingle();
-	auto result = parseSimple(element);
+	auto element = globalQueue.dequeueSingleUnlessCancelled();
+	if (!element) {
+		globalQueue.cancel(sqData.cancellationTag);
+		element = globalQueue.dequeueSingle();
+	}
+
+	auto result = parseSimple(*element);
+	if (result->error == kHelErrCancelled) {
+		uint64_t after;
+		HEL_CHECK(helGetClock(&after));
+		uint64_t remaining = (deadline > after) ? deadline - after : 0;
+		*secs = remaining / nanosPerSecond;
+		*nanos = remaining % nanosPerSecond;
+		return EINTR;
+	}
+
 	HEL_CHECK(result->error);
 
 	*secs = 0;
