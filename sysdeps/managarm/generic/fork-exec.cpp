@@ -166,7 +166,6 @@ void Sysdeps<Yield>::operator()() {
 
 int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	SignalGuard sguard;
-	// TODO: this only handles cancellations up to this point; the syscall does not get cancelled
 	mlibc::thread_testcancel();
 
 	if (clockid != CLOCK_REALTIME && clockid != CLOCK_TAI && clockid != CLOCK_MONOTONIC)
@@ -188,13 +187,28 @@ int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 
 	HelSqAwaitClock sqData{};
 	sqData.counter = deadline;
+	sqData.cancellationTag = allocateCancellationId();
 	frg::array<frg::span<const std::byte>, 1> segments{
 	    frg::span<const std::byte>{reinterpret_cast<const std::byte *>(&sqData), sizeof(sqData)}
 	};
 	globalQueue.pushSq(kHelSubmitAwaitClock, 0, segments);
 
-	auto element = globalQueue.dequeueSingle();
-	auto result = parseSimple(element);
+	auto element = globalQueue.dequeueSingleUnlessCancelled();
+	if (!element) {
+		globalQueue.cancel(sqData.cancellationTag);
+		element = globalQueue.dequeueSingle();
+	}
+
+	auto result = parseSimple(*element);
+	if (result->error == kHelErrCancelled) {
+		uint64_t after;
+		HEL_CHECK(helGetClock(&after));
+		uint64_t remaining = (deadline > after) ? deadline - after : 0;
+		*secs = remaining / nanosPerSecond;
+		*nanos = remaining % nanosPerSecond;
+		return EINTR;
+	}
+
 	HEL_CHECK(result->error);
 
 	*secs = 0;

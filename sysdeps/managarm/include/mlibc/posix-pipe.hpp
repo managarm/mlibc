@@ -222,6 +222,17 @@ struct Queue {
 		__atomic_fetch_or(&_queue->kernelNotify, kHelKernelNotifySqProgress, __ATOMIC_RELEASE);
 	}
 
+	// Cancel in-flight operations that were submitted with this cancellation tag.
+	// Cancellation does not post a completion; the cancelled operation still completes.
+	void cancel(uint64_t cancellationTag) {
+		HelSqCancel sqData{};
+		sqData.cancellationTag = cancellationTag;
+		frg::array<frg::span<const std::byte>, 1> segments{
+		    frg::span<const std::byte>{reinterpret_cast<const std::byte *>(&sqData), sizeof(sqData)}
+		};
+		pushSq(kHelSubmitCancel, 0, segments);
+	}
+
 private:
 	// If checkCancellation is true, return nullopt if cancellationRequested() becomes true (and do not wait for completion).
 	// Otherwise, always wait for completion (whether cancellationRequested() becomes true or not).
