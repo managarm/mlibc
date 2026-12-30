@@ -649,7 +649,8 @@ int ioctl_drm(
 
 			managarm::fs::DrmIoctlCreateDumbReply<SysdepsAllocator> resp(getSysdepsAllocator());
 			resp.ParseFromArray(recv_resp.data(), recv_resp.length());
-			__ensure(resp.error() == managarm::fs::Errors::SUCCESS);
+			if (resp.error() != managarm::fs::Errors::SUCCESS)
+				return resp.error() | toErrno;
 
 			param->handle = resp.handle();
 			param->pitch = resp.pitch();
