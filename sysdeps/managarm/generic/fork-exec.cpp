@@ -20,6 +20,7 @@
 #include <sys/times.h>
 
 #include <bits/ensure.h>
+#include <frg/safe_int.hpp>
 #include <mlibc/all-sysdeps.hpp>
 #include <mlibc/allocator.hpp>
 #include <mlibc/debug.hpp>
@@ -178,8 +179,15 @@ int Sysdeps<Sleep>::operator()(clockid_t clockid, time_t *secs, long *nanos) {
 	uint64_t now;
 	HEL_CHECK(helGetClock(&now));
 
+	constexpr uint64_t nanosPerSecond = 1'000'000'000;
+	uint64_t deadline;
+	if (!frg::checked_mul(uint64_t(*secs), nanosPerSecond, deadline)
+	    || !frg::checked_add(deadline, uint64_t(*nanos), deadline)
+	    || !frg::checked_add(deadline, now, deadline))
+		deadline = UINT64_MAX;
+
 	HelSqAwaitClock sqData{};
-	sqData.counter = now + uint64_t(*secs) * 1000000000 + uint64_t(*nanos);
+	sqData.counter = deadline;
 	frg::array<frg::span<const std::byte>, 1> segments{
 	    frg::span<const std::byte>{reinterpret_cast<const std::byte *>(&sqData), sizeof(sqData)}
 	};
