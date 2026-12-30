@@ -1507,6 +1507,8 @@ int Sysdeps<EpollPwait>::operator()(
 ) {
 	if (!(timeout >= 0 || timeout == -1))
 		return EINVAL;
+	if (n <= 0)
+		return EINVAL;
 
 	SignalGuard sguard;
 
@@ -1532,13 +1534,14 @@ int Sysdeps<EpollPwait>::operator()(
 	HEL_CHECK(offer.error());
 	HEL_CHECK(send_req.error());
 	HEL_CHECK(recv_resp.error());
-	HEL_CHECK(recv_data.error());
 
 	managarm::posix::EpollWaitResponse<SysdepsAllocator> resp(getSysdepsAllocator());
 	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	// Error responses do not include the event buffer.
 	if (resp.error() != managarm::posix::Errors::SUCCESS)
 		return resp.error() | toErrno;
 
+	HEL_CHECK(recv_data.error());
 	__ensure(!(recv_data.actualLength() % sizeof(struct epoll_event)));
 	*raised = recv_data.actualLength() / sizeof(struct epoll_event);
 	return 0;
