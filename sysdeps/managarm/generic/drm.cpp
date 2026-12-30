@@ -40,6 +40,8 @@ Reply<SysdepsAllocator> recvReplyWithTail(HelHandle conversation, RecvHead &recv
 
 int ioctl_drm_virtgpu(unsigned long request, void *arg, int *result, HelHandle handle)
     CAP_REQUIRES(sysdepAllocatorCapability);
+int ioctl_drm_xe(unsigned long request, void *arg, int *result, HelHandle handle)
+    CAP_REQUIRES(sysdepAllocatorCapability);
 
 int ioctl_drm(
     int fd,
@@ -50,9 +52,12 @@ int ioctl_drm(
     uint64_t fdPersonality
 ) CAP_REQUIRES(sysdepAllocatorCapability) {
 	// ioctls above DRM_COMMAND_BASE are overloaded for each driver.
-	if (_IOC_NR(request) >= DRM_COMMAND_BASE && _IOC_NR(request) < DRM_COMMAND_END
-	    && fdPersonality == posix::fdPersonalityDrmVirtgpu)
-		return ioctl_drm_virtgpu(request, arg, result, handle);
+	if (_IOC_NR(request) >= DRM_COMMAND_BASE && _IOC_NR(request) < DRM_COMMAND_END) {
+		if (fdPersonality == posix::fdPersonalityDrmVirtgpu)
+			return ioctl_drm_virtgpu(request, arg, result, handle);
+		if (fdPersonality == posix::fdPersonalityDrmXe)
+			return ioctl_drm_xe(request, arg, result, handle);
+	}
 
 	managarm::fs::IoctlRequest<SysdepsAllocator> ioctl_req(getSysdepsAllocator());
 
