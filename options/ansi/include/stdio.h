@@ -212,9 +212,12 @@ int asprintf(char **__buffer, const char *__format, ...);
 
 /* Linux unlocked I/O extensions. */
 
+/* POSIX.1:1996 */
+#if defined(__MLIBC_POSIX1995)
 void flockfile(FILE *__stream);
 void funlockfile(FILE *__stream);
 int ftrylockfile(FILE *__stream);
+#endif /* defined(__MLIBC_POSIX1995) */
 
 #if defined(_DEFAULT_SOURCE)
 void clearerr_unlocked(FILE *__stream);

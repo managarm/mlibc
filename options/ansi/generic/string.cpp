@@ -1,4 +1,5 @@
 #undef _GNU_SOURCE
+#define _DEFAULT_SOURCE 1
 
 #include <string.h>
 #include <errno.h>
@@ -247,7 +248,7 @@ char *strtok(char *__restrict s, const char *__restrict delimiter) {
 }
 
 // This is a GNU extension.
-const char *strchrnul(const char *s, int c) {
+extern "C" const char *strchrnul(const char *s, int c) {
 	const unsigned char target = static_cast<unsigned char>(c);
 	size_t i = 0;
 	while(s[i]) {

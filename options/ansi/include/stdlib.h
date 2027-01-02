@@ -94,9 +94,11 @@ void *bsearch(const void *__key, const void *__base, size_t __count, size_t __si
 		int (*__compare)(const void *__a, const void *__b));
 void qsort(void *__base, size_t __count, size_t __size,
 		int (*__compare)(const void *__a, const void *__b));
+#if defined(_GNU_SOURCE) || __MLIBC_POSIX2024
 void qsort_r(void *__base, size_t __nmemb, size_t __size,
 		int (*__compar)(const void *__a, const void *__b, void *__arg),
 		void *__arg);
+#endif /* defined(_GNU_SOURCE) || __MLIBC_POSIX2024 */
 
 /* [7.22.6] Integer arithmetic functions */
 
