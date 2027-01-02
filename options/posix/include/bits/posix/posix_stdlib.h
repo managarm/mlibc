@@ -87,11 +87,15 @@ char *ptsname(int __fd);
 int ptsname_r(int __fd, char *__buf, size_t __len);
 #endif /* defined(_GNU_SOURCE) || __MLIBC_XOPEN >= 800 */
 
+#if defined(_GNU_SOURCE)
 double strtod_l(const char *__restrict__ __nptr, char ** __restrict__ __endptr, locale_t __loc);
 long double strtold_l(const char *__restrict__ __nptr, char ** __restrict__ __endptr, locale_t __loc);
 float strtof_l(const char *__restrict __string, char **__restrict __end, locale_t __loc);
+#endif /* defined(_GNU_SOURCE) */
 
+#if defined(__MLIBC_XOPEN_EXTENDED) || defined(__MLIBC_POSIX2008)
 int getsubopt(char **__restrict__ __optionp, char *const *__restrict__ __tokens, char **__restrict__ __valuep);
+#endif /* defined(__MLIBC_XOPEN_EXTENDED) || defined(__MLIBC_POSIX2008) */
 
 #if defined(_GNU_SOURCE) || __MLIBC_POSIX2024
 char *secure_getenv(const char *__name);

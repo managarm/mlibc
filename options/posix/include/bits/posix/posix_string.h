@@ -4,6 +4,7 @@
 
 #include <bits/posix/locale_t.h>
 #include <bits/size_t.h>
+#include <mlibc-config.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,7 +16,9 @@ char *strdup(const char *__string);
 char *strndup(const char *__string, size_t __max_size);
 size_t strnlen(const char *__s, size_t __max_size);
 char *strtok_r(char *__restrict __s, const char *__restrict __delim, char **__restrict __ptr);
+#if defined(_DEFAULT_SOURCE)
 char *strsep(char **__stringp, const char *__delim);
+#endif /* defined(_DEFAULT_SOURCE) */
 char *strsignal(int __sig);
 char *stpcpy(char *__restrict __dest, const char *__restrict __src);
 char *stpncpy(char *__restrict __dest, const char *__restrict __src, size_t __n);
