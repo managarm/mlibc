@@ -26,7 +26,10 @@ int mlockall(int __flags);
 int munlock(const void *__addr, size_t __size);
 int munlockall(void);
 
+#ifdef __MLIBC_XOPEN2K
 int posix_madvise(void *__addr, size_t __size, int __advise);
+#endif /* __MLIBC_XOPEN2K */
+
 int msync(void *__addr, size_t __size, int __flags);
 
 int shm_open(const char *__name, int __oflag, mode_t __mode);
