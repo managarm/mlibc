@@ -81,11 +81,11 @@ typedef struct _IO_cookie_io_functions_t {
 
 #ifndef __MLIBC_ABI_ONLY
 
-#if defined(_GNU_SOURCE)
+#if defined(_DEFAULT_SOURCE)
 
 FILE *fopencookie(void *__restrict __cookie, const char *__restrict __mode, cookie_io_functions_t __io_funcs);
 
-#endif /* defined(_GNU_SOURCE) */
+#endif /* defined(_DEFAULT_SOURCE) */
 
 #endif /* !__MLIBC_ABI_ONLY */
 
