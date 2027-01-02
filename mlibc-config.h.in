@@ -28,7 +28,8 @@
 	|| (!defined(__STRICT_ANSI__) \
 	&& !defined(_POSIX_SOURCE) \
 	&& !defined(_POSIX_C_SOURCE) \
-	&& !defined(_XOPEN_SOURCE)))
+	&& !defined(_XOPEN_SOURCE))) \
+	|| defined(_BSD_SOURCE) || defined(_SVID_SOURCE)
 #	undef _DEFAULT_SOURCE
 #	define _DEFAULT_SOURCE	1
 #endif

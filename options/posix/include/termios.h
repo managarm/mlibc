@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE)
+#if defined(_DEFAULT_SOURCE)
 #include <sys/ttydefaults.h>
 #endif
 

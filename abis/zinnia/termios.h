@@ -52,7 +52,7 @@ typedef unsigned int tcflag_t;
 #define OFILL 0000100
 #define OFDEL 0000200
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(_XOPEN_SOURCE)
+#if defined(_DEFAULT_SOURCE) || defined(_XOPEN_SOURCE)
 
 #define NLDLY 0000400
 #define NL0 0000000
@@ -109,7 +109,7 @@ typedef unsigned int tcflag_t;
 #define TOSTOP 0000400
 #define IEXTEN 0100000
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE)
+#if defined(_DEFAULT_SOURCE)
 
 #define EXTA    0000016
 #define EXTB    0000017

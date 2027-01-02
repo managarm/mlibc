@@ -645,7 +645,7 @@ enum { R_PS = 17 };
 #define R_PS R_PS
 #endif
 
-#if defined(_GNU_SOURCE) || defined(_BSD_SOURCE) || defined(__MLIBC_BUILDING_MLIBC)
+#if defined(_DEFAULT_SOURCE) || defined(__MLIBC_BUILDING_MLIBC)
 
 struct sigcontext {
 	unsigned long sc_mask, sc_usp, sc_d0, sc_d1, sc_a0, sc_a1;
