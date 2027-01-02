@@ -11,7 +11,7 @@
 #define POLLRDBAND 0x0080
 #define POLLRDHUP 0x2000
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__riscv) || defined(__loongarch64)
+#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__riscv) || defined(__loongarch64) || defined(__sh__)
 #define POLLWRNORM 0x0100
 #define POLLWRBAND 0x0200
 #elif defined(__m68k__)

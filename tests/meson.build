@@ -265,6 +265,15 @@ cross_libc_excluded_test_cases = [
 	'posix/pthread_cancel',
 ]
 
+if host_machine.cpu_family() == 'sh4'
+	cross_libc_excluded_test_cases += [
+		'ansi/raise',
+		'posix/pthread_kill',
+		'posix/sigsuspend',
+		'posix/waitid',
+	]
+endif
+
 extra_cflags_test_cases = {
 	'ansi/calloc': ['-Wno-alloc-size-larger-than'],
 	'ansi/strcmp': ['-Wno-stringop-overflow'],

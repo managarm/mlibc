@@ -119,6 +119,24 @@ struct __mlibc_jmpbuf_register_state {
 	double __fs6;
 	double __fs7;
 };
+#elif defined (__sh__)
+struct __mlibc_jmpbuf_register_state {
+	__mlibc_uint32 __r8;
+	__mlibc_uint32 __r9;
+	__mlibc_uint32 __r10;
+	__mlibc_uint32 __r11;
+	__mlibc_uint32 __r12;
+	__mlibc_uint32 __r13;
+	__mlibc_uint32 __r14;
+	__mlibc_uint32 __r15;
+	__mlibc_uint32 __pr;
+	__mlibc_uint32 __gbr;
+	__mlibc_uint32 __fpcsr;
+	__mlibc_uint32 __fr12;
+	__mlibc_uint32 __fr13;
+	__mlibc_uint32 __fr14;
+	__mlibc_uint32 __fr15;
+};
 #else
 #  error "Missing architecture specific code"
 #endif

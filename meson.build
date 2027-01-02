@@ -235,6 +235,7 @@ if default_library_paths.length() == 0
 		'arm': 32,
 		'm68k': 32,
 		'loongarch64': 64,
+		'sh4': 32,
 	}
 	if target_word_size.get(target_machine.cpu_family()) == 64
 		default_library_paths = ['/lib', '/lib64', '/usr/lib', '/usr/lib64']
@@ -245,6 +246,7 @@ endif
 
 lacks_qword_atomics = host_machine.cpu_family() in [
 	'm68k',
+	'sh4',
 ]
 
 if get_option('mlibc_abi') == 'next'

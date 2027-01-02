@@ -25,7 +25,7 @@
 #define O_RSYNC     04010000
 #define O_NOATIME   01000000
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__loongarch64)
+#if defined(__x86_64__) || defined(__i386__) || defined(__riscv) || defined(__loongarch64) || defined(__sh__)
 #define O_DIRECT      040000
 #define O_LARGEFILE  0100000
 #define O_DIRECTORY  0200000

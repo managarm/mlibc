@@ -46,7 +46,7 @@ _Unwind_Reason_Code trace(_Unwind_Context *context, void *arg) {
 	if (ip) {
 #if defined(__x86_64__) || defined(__i386__)
 		ip--;
-#elif defined(__aarch64__) || defined(__loongarch64)
+#elif defined(__aarch64__) || defined(__loongarch64) || defined(__sh__)
 		ip -= 4;
 #elif defined(__riscv) || defined(__m68k__)
 		ip -= 2;
