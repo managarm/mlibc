@@ -30,6 +30,7 @@ all_test_cases = [
 	'ansi/init-fini-order',
 	'ansi/creal-cimag',
 	'ansi/fenv',
+	'ansi/fenv-libm',
 	'ansi/qsort',
 	'ansi/raise',
 	'ansi/freopen',
@@ -262,6 +263,7 @@ host_libc_noasan_test_cases = [
 
 cross_libc_excluded_test_cases = [
 	'ansi/fenv',
+	'ansi/fenv-libm',
 	'posix/pthread_cancel',
 ]
 
