@@ -78,6 +78,16 @@ struct __mlibc_jmpbuf_register_state {
 	double __fs10;
 	double __fs11;
 };
+#elif defined (__powerpc__) && !defined (__powerpc64__)
+struct __mlibc_jmpbuf_register_state {
+	__mlibc_uint32 __sp;
+	__mlibc_uint32 __lr;
+	__mlibc_uint32 __cr;
+	__mlibc_uint32 __r2;
+	__mlibc_uint32 __gprs[19]; /* r13 through r31 */
+	__mlibc_uint32 __pad;
+	double __fprs[18]; /* f14 through f31 */
+};
 #elif defined (__m68k__)
 struct __mlibc_jmpbuf_register_state {
 	__mlibc_uint32 __d2;

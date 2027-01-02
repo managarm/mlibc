@@ -15,7 +15,7 @@ typedef unsigned long elf_greg_t;
 #	include <sys/user.h>
 
 #	define ELF_NGREG (sizeof (struct user_regs_struct) / sizeof (elf_greg_t))
-#elif defined(__aarch64__) || defined(__riscv)
+#elif defined(__aarch64__) || defined(__riscv) || (defined(__powerpc__) && !defined(__powerpc64__))
 #	define ELF_NGREG NGREG
 #else
 #	error "Missing architecture specific code."
@@ -23,9 +23,14 @@ typedef unsigned long elf_greg_t;
 
 typedef elf_greg_t elf_gregset_t[ELF_NGREG];
 
-typedef struct user_fpregs_struct elf_fpregset_t;
 typedef elf_gregset_t prgregset_t;
+#if defined(__powerpc__) && !defined(__powerpc64__)
+typedef double elf_fpregset_t[33];
+typedef elf_fpregset_t prfpregset_t;
+#else
+typedef struct user_fpregs_struct elf_fpregset_t;
 typedef struct user_fpregs_struct prfpregset_t;
+#endif
 
 #define ELF_PRARGSZ 80
 

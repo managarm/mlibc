@@ -30,6 +30,11 @@
 #define O_LARGEFILE  0100000
 #define O_DIRECTORY  0200000
 #define O_NOFOLLOW   0400000
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+#define O_DIRECTORY   040000
+#define O_NOFOLLOW   0100000
+#define O_LARGEFILE  0200000
+#define O_DIRECT     0400000
 #elif defined(__aarch64__) || defined(__m68k__)
 #define O_DIRECTORY   040000
 #define O_NOFOLLOW   0100000

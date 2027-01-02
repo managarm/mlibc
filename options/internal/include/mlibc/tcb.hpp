@@ -208,6 +208,11 @@ static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) - tlsOffsetFromTp == 72);
 static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 88);
 // options/rtld/riscv64/runtime.S uses the offset of dtvPointers.
 static_assert(sizeof(Tcb) - offsetof(Tcb, dtvPointers) == 112);
+#elif defined(__powerpc__) && !defined(__powerpc64__)
+// r2 points 0x7000 past the end of the TCB.
+static_assert(offsetof(Tcb, selfPointer) == 0);
+// sysdeps/linux/ppc/cp_syscall.S uses the offset of cancelBits (0x7000 + 0x2c).
+static_assert(sizeof(Tcb) - offsetof(Tcb, cancelBits) == 0x2c);
 #elif defined (__m68k__)
 // The thread pointer on m68k points to 0x7000 bytes *after* the end of the
 // TCB, so similarly to as on RISC-V, we need to keep the value in
