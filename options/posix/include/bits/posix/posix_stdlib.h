@@ -77,11 +77,11 @@ char *realpath(const char *__restrict __path, char *__restrict __out);
 int posix_openpt(int __flags);
 #endif /* __MLIBC_XOPEN >= 600 */
 
-#if __MLIBC_XOPEN >= 500
+#if __MLIBC_XOPEN_EXTENDED
 int grantpt(int __fd);
 int unlockpt(int __fd);
 char *ptsname(int __fd);
-#endif /* __MLIBC_XOPEN >= 500 */
+#endif /* __MLIBC_XOPEN_EXTENDED */
 
 #if defined(_GNU_SOURCE) || __MLIBC_XOPEN >= 800
 int ptsname_r(int __fd, char *__buf, size_t __len);
