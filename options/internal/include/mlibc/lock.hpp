@@ -26,12 +26,21 @@ struct alignas(4) FutexLockImpl {
 	void lock() {
 		unsigned int this_tid = mlibc::this_tid();
 		unsigned int expected = 0;
+		// unlock() only wakes a single waiter. Once we have waited, there may be others that still
+		// sleep, so we need to take the lock with the waiters flag set.
+		unsigned int waited = 0;
 
 		while(true) {
 			if(!expected) {
 				// Try to take the mutex here.
-				if(__atomic_compare_exchange_n(&_state,
-						&expected, this_tid, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+				if (__atomic_compare_exchange_n(
+				        &_state,
+				        &expected,
+				        this_tid | waited,
+				        false,
+				        __ATOMIC_ACQUIRE,
+				        __ATOMIC_ACQUIRE
+				    )) {
 					if constexpr (Recursive) {
 						__ensure(!_recursion);
 						_recursion = 1;
@@ -60,6 +69,7 @@ struct alignas(4) FutexLockImpl {
 
 					// Opportunistically try to take the lock after we wake up.
 					expected = 0;
+					waited = waitersBit;
 				}else{
 					// Otherwise we have to set the waiters flag first.
 					unsigned int desired = expected | waitersBit;
@@ -112,9 +122,10 @@ struct alignas(4) FutexLockImpl {
 		__ensure((state & ownerMask) == mlibc::this_tid());
 
 		if(state & waitersBit) {
-			// Wake the futex if there were waiters. Since the mutex might not exist at this location
-			// anymore, we must conservatively ignore EACCES and EINVAL which may occur as a result.
-			int e = mlibc::sysdep<FutexWake>((int *)&_state, true);
+			// Wake one thread if there were waiters. Since the mutex might not exist at this
+			// location anymore, we must conservatively ignore EACCES and EINVAL which may occur as
+			// a result.
+			int e = mlibc::sysdep<FutexWake>((int *)&_state, false);
 			__ensure(e >= 0 || e == EACCES || e == EINVAL);
 		}
 	}

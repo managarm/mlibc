@@ -1053,9 +1053,12 @@ int pthread_barrier_init(pthread_barrier_t *__restrict barrier,
 int pthread_barrier_destroy(pthread_barrier_t *barrier) {
 	auto b = __mlibc_barrier::from(barrier);
 
+	// Ask the last thread that leaves pthread_barrier_wait() to wake us.
+	b->__mlibc_inside.fetch_or(__mlibc_barrier::inside_destroying_bit, std::memory_order_relaxed);
+
 	while (true) {
 		unsigned expected = b->__mlibc_inside.load(std::memory_order_acquire);
-		if (expected == 0)
+		if (expected == __mlibc_barrier::inside_destroying_bit)
 			break;
 
 		int e = mlibc::sysdep<FutexWait>((int *)&b->__mlibc_inside, expected, nullptr);
@@ -1076,7 +1079,7 @@ int pthread_barrier_wait(pthread_barrier_t *barrier) {
 
 	auto leave = [&]() {
 		unsigned inside = b->__mlibc_inside.fetch_sub(1, std::memory_order_release);
-		if (inside == 1)
+		if (inside == (__mlibc_barrier::inside_destroying_bit | 1))
 			mlibc::sysdep<FutexWake>((int *)&b->__mlibc_inside, true);
 	};
 

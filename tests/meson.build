@@ -79,6 +79,7 @@ all_test_cases = [
 	'posix/pthread_rwlock',
 	'posix/pthread_cond',
 	'posix/pthread_create',
+	'posix/pthread_wakeups',
 	'posix/pthread_cancel',
 	'posix/pthread_atfork',
 	'posix/pthread_cleanup',
