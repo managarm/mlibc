@@ -1113,13 +1113,23 @@ int Sysdeps<MsgSend>::operator()(int sockfd, const struct msghdr *hdr, int flags
 		}
 	}
 
-	auto [offer, send_head, send_tail, send_data, imbue_creds, send_addr, recv_resp] =
-	    exchangeMsgsSync(
+	req.set_cancellation_id(allocateCancellationId());
+
+	auto [offer, send_head, send_tail, imbue_creds, send_data, send_addr, recv_resp] =
+	    exchangeMsgsSyncCancelViaLane(
 	        handle,
+	        [&] {
+		        managarm::fs::CancelOperation<SysdepsAllocator> cancelReq(getSysdepsAllocator());
+		        cancelReq.set_cancellation_id(req.cancellation_id());
+		        return helix_ng::offer(
+		            helix_ng::sendBragiHeadOnly(cancelReq, getSysdepsAllocator()),
+		            helix_ng::imbueCredentials()
+		        );
+	        },
 	        helix_ng::offer(
 	            helix_ng::sendBragiHeadTail(req, getSysdepsAllocator()),
-	            helix_ng::sendBufferSg(sglist.data(), hdr->msg_iovlen),
 	            helix_ng::imbueCredentials(),
+	            helix_ng::sendBufferSg(sglist.data(), hdr->msg_iovlen),
 	            helix_ng::sendBuffer(hdr->msg_name, hdr->msg_namelen),
 	            helix_ng::recvInline()
 	        )
@@ -1128,8 +1138,8 @@ int Sysdeps<MsgSend>::operator()(int sockfd, const struct msghdr *hdr, int flags
 	HEL_CHECK(offer.error());
 	HEL_CHECK(send_head.error());
 	HEL_CHECK(send_tail.error());
-	HEL_CHECK(send_data.error());
 	HEL_CHECK(imbue_creds.error());
+	HEL_CHECK(send_data.error());
 	HEL_CHECK(send_addr.error());
 	HEL_CHECK(recv_resp.error());
 
@@ -1160,10 +1170,19 @@ int Sysdeps<MsgRecv>::operator()(int sockfd, struct msghdr *hdr, int flags, ssiz
 	req.set_size(hdr->msg_iov[0].iov_len);
 	req.set_addr_size(hdr->msg_namelen);
 	req.set_ctrl_size(hdr->msg_controllen);
+	req.set_cancellation_id(allocateCancellationId());
 
 	auto [offer, send_req, imbue_creds, recv_resp, recv_addr, recv_data, recv_ctrl] =
-	    exchangeMsgsSync(
+	    exchangeMsgsSyncCancelViaLane(
 	        handle,
+	        [&] {
+		        managarm::fs::CancelOperation<SysdepsAllocator> cancelReq(getSysdepsAllocator());
+		        cancelReq.set_cancellation_id(req.cancellation_id());
+		        return helix_ng::offer(
+		            helix_ng::sendBragiHeadOnly(cancelReq, getSysdepsAllocator()),
+		            helix_ng::imbueCredentials()
+		        );
+	        },
 	        helix_ng::offer(
 	            helix_ng::sendBragiHeadOnly(req, getSysdepsAllocator()),
 	            helix_ng::imbueCredentials(),
@@ -1488,6 +1507,8 @@ int Sysdeps<EpollPwait>::operator()(
 ) {
 	if (!(timeout >= 0 || timeout == -1))
 		return EINVAL;
+	if (n <= 0)
+		return EINVAL;
 
 	SignalGuard sguard;
 
@@ -1513,13 +1534,14 @@ int Sysdeps<EpollPwait>::operator()(
 	HEL_CHECK(offer.error());
 	HEL_CHECK(send_req.error());
 	HEL_CHECK(recv_resp.error());
-	HEL_CHECK(recv_data.error());
 
 	managarm::posix::EpollWaitResponse<SysdepsAllocator> resp(getSysdepsAllocator());
 	resp.ParseFromArray(recv_resp.data(), recv_resp.length());
+	// Error responses do not include the event buffer.
 	if (resp.error() != managarm::posix::Errors::SUCCESS)
 		return resp.error() | toErrno;
 
+	HEL_CHECK(recv_data.error());
 	__ensure(!(recv_data.actualLength() % sizeof(struct epoll_event)));
 	*raised = recv_data.actualLength() / sizeof(struct epoll_event);
 	return 0;
